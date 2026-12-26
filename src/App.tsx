@@ -635,6 +635,23 @@ export default function App() {
                       )}
                       {count > 0 && <span className="pill">💬 {count}</span>}
                     </div>
+                    <div className="card-actions">
+                      <button
+                        type="button"
+                        className={`complete-button${col.id === 'done' ? ' complete-button-reopen' : ''}`}
+                        aria-label={col.id === 'done' ? `Reopen ${item.title}` : `Complete ${item.title}`}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveItem(item, col.id === 'done' ? 'todo' : 'done');
+                        }}
+                      >
+                        {col.id === 'done' ? '↩ Reopen' : '✓ Complete'}
+                      </button>
+                    </div>
                   </DraggableCard>
                 );
               })}
@@ -678,6 +695,7 @@ export default function App() {
           assigneeGroupSupported={assigneeGroupSupported}
           postingAs={postingAs}
           onPostingAsChange={setPostingAs}
+          effectiveStatus={editing === 'new' ? 'todo' : effectiveStatus(editing, today)}
         />
       )}
     </div>
@@ -808,11 +826,14 @@ function ItemModal(props: {
   // (or up top) updates both, and the choice persists per device.
   postingAs: string;
   onPostingAsChange: (memberId: string) => void;
+  // Column the task is actually shown in today (a daily task done
+  // yesterday is back in To do even though its stored status is done).
+  effectiveStatus: ItemStatus;
 }) {
   const { item, members, comments, memberById } = props;
   const [title, setTitle] = useState(item?.title ?? '');
   const [notes, setNotes] = useState(item?.notes ?? '');
-  const [status, setStatus] = useState<ItemStatus>(item?.status ?? 'todo');
+  const [status, setStatus] = useState<ItemStatus>(props.effectiveStatus);
   const [assignee, setAssignee] = useState(assigneeValueOf(item));
   const [category, setCategory] = useState<Item['category']>(item?.category ?? 'errand');
   const [due, setDue] = useState(item?.due_date ?? '');
@@ -836,7 +857,7 @@ function ItemModal(props: {
   const dirty =
     title !== (item?.title ?? '') ||
     notes !== (item?.notes ?? '') ||
-    status !== (item?.status ?? 'todo') ||
+    status !== props.effectiveStatus ||
     assignee !== assigneeValueOf(item) ||
     category !== (item?.category ?? 'errand') ||
     due !== (item?.due_date ?? '') ||
@@ -932,6 +953,23 @@ function ItemModal(props: {
   };
   const authorName = (c: BoardComment) =>
     c.author_member_id ? memberById.get(c.author_member_id)?.display_name ?? 'Someone' : 'Someone';
+
+  // Save and Complete/Reopen share one draft so completing from the
+  // modal keeps any edits typed above. The parent routes a status
+  // change through moveItem, which owns the daily streak logic.
+  const draftWithStatus = (nextStatus: ItemStatus) => ({
+    title: title.trim(),
+    notes,
+    status: nextStatus,
+    category,
+    assignee_member_id: assignee.startsWith('member:') ? assignee.slice(7) : null,
+    assignee_group: assignee.startsWith('group:')
+      ? (assignee.slice(6) as AssigneeGroup) : null,
+    due_date: due || null,
+    daily,
+    flagged,
+    priority,
+  });
 
   return (
     <div className="modal-backdrop" ref={backdropRef} onClick={requestClose}>
@@ -1095,24 +1133,22 @@ function ItemModal(props: {
                 <button type="button" className="danger-button" onClick={props.onDelete}>Delete</button>
               )}
               <span className="spacer" />
+              {item && (
+                <button
+                  type="button"
+                  className={`complete-button complete-button-modal${props.effectiveStatus === 'done' ? ' complete-button-reopen' : ''}`}
+                  disabled={!title.trim()}
+                  onClick={() => props.onSave(draftWithStatus(props.effectiveStatus === 'done' ? 'todo' : 'done'))}
+                >
+                  {props.effectiveStatus === 'done' ? '↩ Reopen' : '✓ Complete'}
+                </button>
+              )}
               <button type="button" className="ghost-button" onClick={props.onClose}>Cancel</button>
               <button
                 type="button"
                 className="add-button"
                 disabled={!title.trim()}
-                onClick={() => props.onSave({
-                  title: title.trim(),
-                  notes,
-                  status,
-                  category,
-                  assignee_member_id: assignee.startsWith('member:') ? assignee.slice(7) : null,
-                  assignee_group: assignee.startsWith('group:')
-                    ? (assignee.slice(6) as AssigneeGroup) : null,
-                  due_date: due || null,
-                  daily,
-                  flagged,
-                  priority,
-                })}
+                onClick={() => props.onSave(draftWithStatus(status))}
               >
                 Save
               </button>

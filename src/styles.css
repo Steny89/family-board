@@ -479,3 +479,25 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
 /* Combo assignees (Mom or Dad, Dad and Sereane, ...): gradient of the
    two members' colors, set inline from members.color. */
 .pill-combo { color: #ffffff; }
+
+/* Quick Complete / Reopen: full-width touch target on every tile,
+   and the same button in the modal footer. No confirm — reversible. */
+.card-actions { margin-top: 10px; }
+.complete-button {
+  width: 100%; min-height: 44px; padding: 10px 16px;
+  border: 1px solid rgba(74, 222, 128, 0.55); border-radius: 999px;
+  background: linear-gradient(90deg, rgba(22, 163, 74, 0.85), rgba(13, 148, 136, 0.85));
+  color: #ecfdf5; font: inherit; font-size: 15px; font-weight: 800;
+  cursor: pointer; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: filter 140ms ease, transform 140ms ease;
+}
+.complete-button:hover, .complete-button:focus-visible { filter: brightness(1.15); }
+.complete-button:active { transform: scale(0.98); }
+.complete-button:disabled { opacity: 0.5; cursor: default; }
+.complete-button-reopen {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(160, 238, 226, 0.35);
+  color: #c9ddd7;
+}
+.complete-button-modal { width: auto; min-height: 48px; padding: 12px 22px; }
