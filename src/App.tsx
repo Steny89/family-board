@@ -133,7 +133,6 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
-  const [openQuestion, setOpenQuestion] = useState(false);
   const [dragOver, setDragOver] = useState<ItemStatus | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [prioritySupported, setPrioritySupported] = useState(false);
@@ -454,7 +453,6 @@ export default function App() {
     }
     fail((await supabase.from('items').update(patch).eq('id', item.id)).error);
     setEditing(null);
-    setOpenQuestion(false);
     loadBoard(householdId);
   };
 
@@ -642,7 +640,7 @@ export default function App() {
               <button
                 type="button"
                 className={`due-banner-link${item.due_date === today ? ' due-today' : ' due-tomorrow'}`}
-                onClick={() => { setOpenQuestion(false); setEditing(item); }}
+                onClick={() => setEditing(item)}
               >
                 {assigneeLabel(item)} {groupOf(item)?.kind === 'together' ? 'have' : 'has'} task{' '}
                 {taskNumbers.get(item.id)} due {item.due_date === today ? 'today' : 'tomorrow'}
@@ -701,7 +699,7 @@ export default function App() {
                 );
                 const count = commentCount.get(item.id) ?? 0;
                 return (
-                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} onOpen={() => { setOpenQuestion(false); setEditing(item); }}>
+                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} onOpen={() => setEditing(item)}>
                     <div className="card-title">
                       <span className="task-number">#{taskNumbers.get(item.id)}</span>{' '}
                       {item.flagged && <span aria-label="Flagged">⚑ </span>}
@@ -745,40 +743,6 @@ export default function App() {
                       )}
                       {count > 0 && <span className="pill">💬 {count}</span>}
                     </div>
-                    <div className="card-actions">
-                      <button
-                        type="button"
-                        className={`complete-button${col.id === 'done' ? ' complete-button-reopen' : ''}`}
-                        aria-label={col.id === 'done' ? `Reopen ${item.title}` : `Complete ${item.title}`}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          moveItem(item, col.id === 'done' ? 'todo' : 'done');
-                        }}
-                      >
-                        {col.id === 'done' ? '↩ Reopen' : '✓ Complete'}
-                      </button>
-                      <button
-                        type="button"
-                        className="question-button"
-                        aria-label={`Ask a question about ${item.title}`}
-                        title="Ask a question"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenQuestion(true);
-                          setEditing(item);
-                        }}
-                      >
-                        ❓
-                      </button>
-                    </div>
                   </DraggableCard>
                 );
               })}
@@ -813,12 +777,11 @@ export default function App() {
           members={people}
           comments={editing === 'new' ? [] : comments.filter((c) => c.item_id === editing.id)}
           memberById={memberById}
-          onClose={() => { setEditing(null); setOpenQuestion(false); }}
+          onClose={() => setEditing(null)}
           onSave={saveItem}
           onDelete={editing === 'new' ? undefined : () => deleteItem(editing)}
           onComment={editing === 'new' ? undefined : (body, parentId) => addComment(editing, body, parentId)}
           onQuestion={editing === 'new' ? undefined : (body, questionFor) => askQuestion(editing, body, questionFor)}
-          initialQuestionMode={openQuestion}
           onDeleteComment={editing === 'new' ? undefined : deleteComment}
           prioritySupported={prioritySupported}
           assigneeGroupSupported={assigneeGroupSupported}
@@ -950,7 +913,6 @@ function ItemModal(props: {
   onDelete?: () => void;
   onComment?: (body: string, parentId: string | null) => void;
   onQuestion?: (body: string, questionFor: string) => void;
-  initialQuestionMode?: boolean;
   onDeleteComment?: (comment: BoardComment) => Promise<string | null>;
   prioritySupported?: boolean;
   assigneeGroupSupported?: boolean;
@@ -976,19 +938,15 @@ function ItemModal(props: {
   const [priority, setPriority] = useState<NonNullable<Item['priority']>>(item?.priority ?? 'medium');
   const [commentBody, setCommentBody] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
-  const [questionMode, setQuestionMode] = useState(!!props.initialQuestionMode);
+  const [questionMode, setQuestionMode] = useState(false);
   const [questionFor, setQuestionFor] = useState(assigneeValueOf(item));
   const commentRef = useRef<HTMLTextAreaElement>(null);
-  // Tile ❓ opens straight into the question composer, focused.
-  useEffect(() => {
-    if (props.initialQuestionMode) {
-      const t = setTimeout(() => {
-        commentRef.current?.scrollIntoView({ block: 'center' });
-        commentRef.current?.focus();
-      }, 60);
-      return () => clearTimeout(t);
-    }
-  }, [props.initialQuestionMode]);
+  const focusComposer = () => {
+    setTimeout(() => {
+      commentRef.current?.scrollIntoView({ block: 'center' });
+      commentRef.current?.focus();
+    }, 60);
+  };
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
   const [commentError, setCommentError] = useState<string | null>(null);
@@ -1219,6 +1177,24 @@ function ItemModal(props: {
         </div>
         {item && props.onComment && (
           <div className="comments">
+            <div className="modal-task-actions">
+              <button
+                type="button"
+                className={`complete-button complete-button-modal${props.effectiveStatus === 'done' ? ' complete-button-reopen' : ''}`}
+                disabled={!title.trim()}
+                onClick={() => props.onSave(draftWithStatus(props.effectiveStatus === 'done' ? 'todo' : 'done'))}
+              >
+                {props.effectiveStatus === 'done' ? '↩ Reopen' : '✓ Complete'}
+              </button>
+              <button
+                type="button"
+                className={`question-action-button${questionMode ? ' chip-active' : ''}`}
+                aria-pressed={questionMode}
+                onClick={() => { setQuestionMode(true); setReplyTo(null); focusComposer(); }}
+              >
+                ❓ Ask a question
+              </button>
+            </div>
             <h3>Comments</h3>
             {commentError && <div className="error-banner" role="alert">{commentError}</div>}
             {topLevel.length === 0 && <p className="muted">No comments yet.</p>}
@@ -1349,16 +1325,6 @@ function ItemModal(props: {
                 <button type="button" className="danger-button" onClick={props.onDelete}>Delete</button>
               )}
               <span className="spacer" />
-              {item && (
-                <button
-                  type="button"
-                  className={`complete-button complete-button-modal${props.effectiveStatus === 'done' ? ' complete-button-reopen' : ''}`}
-                  disabled={!title.trim()}
-                  onClick={() => props.onSave(draftWithStatus(props.effectiveStatus === 'done' ? 'todo' : 'done'))}
-                >
-                  {props.effectiveStatus === 'done' ? '↩ Reopen' : '✓ Complete'}
-                </button>
-              )}
               <button type="button" className="ghost-button" onClick={props.onClose}>Cancel</button>
               <button
                 type="button"

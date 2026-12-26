@@ -559,3 +559,18 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
   white-space: nowrap;
 }
 .card-done .task-number { color: #7d948e; border-color: rgba(125,148,142,.35); background: rgba(255,255,255,.05); }
+
+/* Complete / Ask actions live in the modal by the comments, not on tiles. */
+.modal-task-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.modal-task-actions .complete-button { flex: 1 1 180px; }
+.question-action-button {
+  flex: 1 1 180px; min-height: 48px; padding: 12px 22px;
+  border: 1px solid rgba(192, 132, 252, 0.6); border-radius: 999px;
+  background: linear-gradient(90deg, rgba(109, 40, 217, 0.75), rgba(88, 28, 135, 0.75));
+  color: #f5f3ff; font: inherit; font-size: 15px; font-weight: 800;
+  cursor: pointer; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: filter 140ms ease, transform 140ms ease;
+}
+.question-action-button:hover, .question-action-button:focus-visible { filter: brightness(1.2); }
+.question-action-button:active { transform: scale(0.98); }
