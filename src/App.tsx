@@ -1116,30 +1116,14 @@ function ItemModal(props: {
             onClick={requestClose}>×</button>
         </div>
         <div className="modal-body" ref={bodyRef}>
-        <label>
+        <label className="title-field">
           Title
           {/* Autofocus only with a mouse/trackpad: on touch devices it
               pops the on-screen keyboard over the modal immediately. */}
           <input value={title} onChange={(e) => setTitle(e.target.value)}
             autoFocus={typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches} />
         </label>
-        <label>
-          Notes
-          <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </label>
-        {!item && (
-          <label>
-            Posting as
-            <select
-              value={props.postingAs}
-              onChange={(e) => props.onPostingAsChange(e.target.value)}
-              aria-label="Posting as"
-            >
-              {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
-            </select>
-          </label>
-        )}
-        <div className="form-grid">
+        <div className="form-row-3">
           <label>
             Status
             <select value={status} onChange={(e) => setStatus(e.target.value as ItemStatus)}>
@@ -1147,15 +1131,7 @@ function ItemModal(props: {
             </select>
           </label>
           <label>
-            Priority
-            <select value={priority} disabled={!props.prioritySupported}
-              onChange={(e) => setPriority(e.target.value as NonNullable<Item['priority']>)}>
-              {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
-            {!props.prioritySupported && <span className="muted">Needs the priority migration in Supabase first</span>}
-          </label>
-          <label>
-            For
+            Who
             <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
               <optgroup label="One person">
                 {members.map((m) => <option key={m.id} value={`member:${m.id}`}>{m.display_name}</option>)}
@@ -1181,6 +1157,20 @@ function ItemModal(props: {
             )}
           </label>
           <label>
+            Priority
+            <select value={priority} disabled={!props.prioritySupported}
+              onChange={(e) => setPriority(e.target.value as NonNullable<Item['priority']>)}>
+              {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+            {!props.prioritySupported && <span className="muted">Needs the priority migration in Supabase first</span>}
+          </label>
+        </div>
+        <div className={item ? 'form-row-2' : 'form-row-3'}>
+          <label>
+            Due
+            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          </label>
+          <label>
             Type
             <select value={category} onChange={(e) => setCategory(e.target.value as Item['category'])}>
               <option value="errand">Errand</option>
@@ -1191,43 +1181,67 @@ function ItemModal(props: {
               <option value="homework">📚 Homework</option>
             </select>
           </label>
-          <label>
-            Due
-            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-          </label>
-          <div className="form-checks">
+          {!item && (
             <label>
-              Repeat
-              <select value={repeat} onChange={(e) => setRepeat(e.target.value as RepeatType)}>
-                <option value="none">Doesn't repeat</option>
-                <option value="daily">Daily</option>
-                <option value="weekly" disabled={!props.repeatSupported}>Weekly</option>
-                <option value="monthly" disabled={!props.repeatSupported}>Monthly</option>
+              Posting as
+              <select
+                value={props.postingAs}
+                onChange={(e) => props.onPostingAsChange(e.target.value)}
+                aria-label="Posting as"
+              >
+                {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
               </select>
-              {!props.repeatSupported && <span className="muted">Weekly/monthly need the recurrence migration in Supabase first</span>}
             </label>
-            {repeat === 'weekly' && (
-              <label>Repeats on
-                <select value={repeatWeekday} onChange={(e) => setRepeatWeekday(Number(e.target.value))}>
-                  {['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((d,i)=>
-                    <option key={d} value={i}>{d}</option>)}
-                </select>
-              </label>
-            )}
-            {repeat === 'monthly' && (
-              <label>Day of month
-                <select value={repeatMonthday} onChange={(e) => setRepeatMonthday(Number(e.target.value))}>
-                  {Array.from({length:31},(_,i)=>i+1).map((d)=>
-                    <option key={d} value={d}>{d}{d>=29?' (clamps to month end)':''}</option>)}
-                </select>
-              </label>
-            )}
-            <label className="check">
-              <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
-              Flagged
-            </label>
-          </div>
+          )}
         </div>
+        <div className="repeat-field">
+          <span className="field-label" id="repeat-label">Repeat</span>
+          <div className="segmented" role="group" aria-labelledby="repeat-label">
+            {([
+              ['none', 'Once'],
+              ['daily', 'Daily'],
+              ['weekly', 'Weekly'],
+              ['monthly', 'Monthly'],
+            ] as [RepeatType, string][]).map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={repeat === value}
+                disabled={(value === 'weekly' || value === 'monthly') && !props.repeatSupported}
+                onClick={() => setRepeat(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {!props.repeatSupported && (
+            <span className="muted">Weekly/monthly need the recurrence migration in Supabase first</span>
+          )}
+          {repeat === 'weekly' && (
+            <div className="weekdays" role="group" aria-label="Repeats on">
+              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d, i) => (
+                <button key={d} type="button" aria-pressed={repeatWeekday === i}
+                  aria-label={['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][i]}
+                  onClick={() => setRepeatWeekday(i)}>
+                  {d}
+                </button>
+              ))}
+            </div>
+          )}
+          {repeat === 'monthly' && (
+            <label className="monthday-field">
+              Day of month
+              <select value={repeatMonthday} onChange={(e) => setRepeatMonthday(Number(e.target.value))}>
+                {Array.from({length:31},(_,i)=>i+1).map((d)=>
+                  <option key={d} value={d}>{d}{d>=29?' (clamps to month end)':''}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="check flagged-check">
+            <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
+            Flagged
+          </label>
+        </div>
+        <label>
+          Notes
+          <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
         {item && props.onComment && (
           <div className="comments">
             <div className="modal-task-actions">
