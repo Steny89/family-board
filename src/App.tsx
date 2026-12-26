@@ -642,8 +642,8 @@ export default function App() {
                 className={`due-banner-link${item.due_date === today ? ' due-today' : ' due-tomorrow'}`}
                 onClick={() => setEditing(item)}
               >
-                {assigneeLabel(item)} {groupOf(item)?.kind === 'together' ? 'have' : 'has'} task{' '}
-                {taskNumbers.get(item.id)} due {item.due_date === today ? 'today' : 'tomorrow'}
+                {assigneeLabel(item)} — task #{taskNumbers.get(item.id)} due{' '}
+                {item.due_date === today ? 'today' : 'tomorrow'}
               </button>
             </span>
           ))}
