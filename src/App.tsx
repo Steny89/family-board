@@ -347,6 +347,15 @@ export default function App() {
     // Stale filter (member gone): fall back to showing everyone.
     if (people.length && showFilter !== 'all' && !people.some((m) => m.id === showFilter)) setShowFilter('all');
   }, [people, showFilter]);
+  // Task numbers: the stored task_number when the migration has run,
+  // otherwise derived from creation order (oldest = #1).
+  const taskNumbers = useMemo(() => {
+    const map = new Map<string, number>();
+    [...items]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+      .forEach((item, idx) => map.set(item.id, item.task_number ?? idx + 1));
+    return map;
+  }, [items]);
   const commentCount = useMemo(() => {
     const map = new Map<string, number>();
     for (const c of comments) map.set(c.item_id, (map.get(c.item_id) ?? 0) + 1);
@@ -493,15 +502,6 @@ export default function App() {
   if (!authReady) return <div className="shell"><Header dateLabel={dateLabel} timeLabel={timeLabel} /><p className="muted center">Loading…</p></div>;
   if (!session) return <Login dateLabel={dateLabel} timeLabel={timeLabel} />;
 
-  // Task numbers: the stored task_number when the migration has run,
-  // otherwise derived from creation order (oldest = #1).
-  const taskNumbers = useMemo(() => {
-    const map = new Map<string, number>();
-    [...items]
-      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
-      .forEach((item, idx) => map.set(item.id, item.task_number ?? idx + 1));
-    return map;
-  }, [items]);
   const assigneeLabel = (item: Item) =>
     item.assignee_member_id
       ? memberById.get(item.assignee_member_id)?.display_name ?? 'Someone'
