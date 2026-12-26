@@ -4,8 +4,12 @@
 // Security model:
 //   * Caller must send header `x-board-key` equal to env BOARD_API_KEY.
 //     Missing env or mismatched key => 401, fail closed.
-//   * Database access uses SUPABASE_SERVICE_ROLE_KEY, which Supabase
-//     injects into Edge Functions automatically. It bypasses RLS, so this
+//   * Database access uses the new secret key (SUPABASE_SECRET_KEYS
+//     JSON, ['default'], apikey header only — sb_secret keys are not JWTs
+//     and must not go in Authorization), falling back to legacy
+//     SUPABASE_SERVICE_ROLE_KEY (apikey + Bearer) if secret keys are
+//     absent. Supabase injects both into Edge Functions automatically.
+//     Either bypasses RLS, so this
 //     function is the gate: it only ever touches the one fixed household,
 //     only performs the whitelisted actions below, and authors everything
 //     as the Muse member. The service-role key never leaves this function
@@ -62,13 +66,50 @@ function keysMatch(given: string, expected: string): boolean {
 
 // --- PostgREST helpers -------------------------------------------------------
 
+function secretKey(): string {
+  // New-style keys: SUPABASE_SECRET_KEYS is a JSON object keyed by name.
+  try {
+    const parsed = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "");
+    if (parsed && typeof parsed === "object" &&
+        typeof parsed.default === "string") {
+      return parsed.default;
+    }
+  } catch { /* fall through to legacy */ }
+  return "";
+}
+
 function dbHeaders(): Record<string, string> {
+  const secret = secretKey();
+  if (secret) {
+    // sb_secret_... is not a JWT: apikey header ONLY, no Bearer.
+    return { apikey: secret, "content-type": "application/json" };
+  }
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   return {
     apikey: key,
     authorization: `Bearer ${key}`,
     "content-type": "application/json",
   };
+}
+
+// Sanitized PostgREST error for debugging: code/message/hint only,
+// truncated, with anything key-shaped scrubbed. Never includes headers.
+function dbFail(label: string, status: number, data: unknown): Response {
+  let detail = "";
+  if (data && typeof data === "object") {
+    const d = data as Record<string, unknown>;
+    const parts = [d.code, d.message, d.hint]
+      .filter((v) => typeof v === "string" && v)
+      .map((v) => String(v));
+    detail = parts.join(": ");
+  } else if (typeof data === "string") {
+    detail = data;
+  }
+  detail = detail
+    .replace(/sb_(secret|publishable)_[A-Za-z0-9_-]+/g, "[redacted]")
+    .replace(/eyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+){0,2}/g, "[redacted]")
+    .slice(0, 300);
+  return fail(502, detail ? `${label} (${status}: ${detail})` : `${label} (${status})`);
 }
 
 async function db(
@@ -183,13 +224,13 @@ async function actionList(): Promise<Response> {
       `times_done,last_done_date,sort_order,created_at,updated_at` +
       `&order=status.asc,sort_order.asc`,
   );
-  if (items.status >= 300) return fail(502, "items query failed");
+  if (items.status >= 300) return dbFail("items query failed", items.status, items.data);
   const comments = await db(
     `comments?household_id=eq.${HOUSEHOLD_ID}` +
       `&select=id,item_id,author_member_id,parent_id,body,created_at` +
       `&order=created_at.asc`,
   );
-  if (comments.status >= 300) return fail(502, "comments query failed");
+  if (comments.status >= 300) return dbFail("comments query failed", comments.status, comments.data);
   return json({ ok: true, items: items.data, comments: comments.data });
 }
 
@@ -242,7 +283,7 @@ async function actionAdd(body: Record<string, unknown>): Promise<Response> {
     body: row,
     prefer: "return=representation",
   });
-  if (code >= 300) return fail(502, "insert failed");
+  if (code >= 300) return dbFail("insert failed", code, data);
   const item = Array.isArray(data) ? data[0] : data;
   return json({ ok: true, item }, 201);
 }
@@ -264,7 +305,7 @@ async function actionComment(
   const found = await db(
     `items?id=eq.${itemId}&household_id=eq.${HOUSEHOLD_ID}&select=id`,
   );
-  if (found.status >= 300) return fail(502, "item lookup failed");
+  if (found.status >= 300) return dbFail("item lookup failed", found.status, found.data);
   if (!Array.isArray(found.data) || found.data.length === 0) {
     return fail(404, "item not found");
   }
@@ -279,7 +320,7 @@ async function actionComment(
     },
     prefer: "return=representation",
   });
-  if (code >= 300) return fail(502, "comment insert failed");
+  if (code >= 300) return dbFail("comment insert failed", code, data);
   const comment = Array.isArray(data) ? data[0] : data;
   return json({ ok: true, comment }, 201);
 }
@@ -297,7 +338,7 @@ async function actionMove(body: Record<string, unknown>): Promise<Response> {
       prefer: "return=representation",
     },
   );
-  if (code >= 300) return fail(502, "move failed");
+  if (code >= 300) return dbFail("move failed", code, data);
   if (!Array.isArray(data) || data.length === 0) {
     return fail(404, "item not found");
   }
@@ -356,7 +397,7 @@ async function actionUpdate(body: Record<string, unknown>): Promise<Response> {
     `items?id=eq.${itemId}&household_id=eq.${HOUSEHOLD_ID}`,
     { method: "PATCH", body: patch, prefer: "return=representation" },
   );
-  if (code >= 300) return fail(502, "update failed");
+  if (code >= 300) return dbFail("update failed", code, data);
   if (!Array.isArray(data) || data.length === 0) {
     return fail(404, "item not found");
   }
@@ -378,7 +419,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return fail(401, "unauthorized");
   }
   if (!Deno.env.get("SUPABASE_URL") ||
-      !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) {
+      (!secretKey() && !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))) {
     return fail(500, "function not configured");
   }
 
