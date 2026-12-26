@@ -316,10 +316,14 @@ export default function App() {
   };
 
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
-  // 'Wall Tablet' is a login, not a person: never offer it in the
-  // posting-as picker, Post as dropdown, or assignee select.
+  // 'Wall Tablet' and 'Muse' are logins, not family members to post
+  // as: never offer them in the posting-as picker, Post as dropdown,
+  // or assignee select. Muse authors via API; memberById (all members)
+  // still resolves its name/color on comments.
   const people = useMemo(
-    () => members.filter((m) => m.id !== '55555555-5555-5555-5555-555555555555' && m.display_name !== 'Wall Tablet'),
+    () => members.filter((m) =>
+      m.id !== '55555555-5555-5555-5555-555555555555' && m.display_name !== 'Wall Tablet' &&
+      m.id !== '66666666-6666-6666-6666-666666666666' && m.display_name !== 'Muse'),
     [members],
   );
   useEffect(() => {
