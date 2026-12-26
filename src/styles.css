@@ -451,6 +451,17 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .repeat-row input[type="date"] {
   -webkit-appearance: none; appearance: none; text-align: left;
 }
+/* Weekly multi-day picker: Sun..Sat toggle chips (at least one on). */
+.weekday-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.weekday-label { font-size: 13px; }
+.weekday-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.weekday-chip {
+  min-height: 46px; min-width: 52px; padding: 8px 10px;
+  border-radius: 999px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--muted);
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+.weekday-chip.chip-active { color: var(--text); }
 @media (max-width: 640px) {
   .form-row-3 { grid-template-columns: 1fr 1fr; }
   .form-row-3 label:last-child { grid-column: span 2; }

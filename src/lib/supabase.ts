@@ -18,7 +18,7 @@ export interface Member {
 
 export type AssigneeGroup =
   | 'mom_or_dad' | 'mom_or_sereane' | 'dad_or_sereane'
-  | 'mom_and_dad' | 'mom_and_sereane' | 'dad_and_sereane';
+  | 'mom_and_dad' | 'mom_and_sereane' | 'dad_and_sereane' | 'everyone';
 
 export interface Item {
   id: string;
@@ -38,6 +38,9 @@ export interface Item {
   daily: boolean;
   repeat_type?: 'none'|'daily'|'weekly'|'monthly' | null;
   repeat_weekday?: number | null;
+  // Multi-day weekly (migration-repeat-weekdays.sql). Absent until it
+  // runs; repeat_weekday (first selected day) is the fallback.
+  repeat_weekdays?: number[] | null;
   repeat_monthday?: number | null;
   streak: number;
   times_done: number;

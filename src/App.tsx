@@ -17,6 +17,7 @@ import {
   repeatLabel,
   isRecurring,
   occurrenceOnOrAfter,
+  repeatWeekdaysOf,
   weekdayOf,
   type RepeatType,
   type ItemStatus,
@@ -41,13 +42,14 @@ const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, l
 // Combo assignees. Mom = Kristen, Dad = Jesse; singles keep their names.
 // Encoded in items.assignee_group; legacy null member + null group also
 // means Mom or Dad (how those tasks were stored before combos existed).
-const ASSIGNEE_GROUPS: { id: AssigneeGroup; label: string; kind: 'either' | 'together'; people: [string, string] }[] = [
+const ASSIGNEE_GROUPS: { id: AssigneeGroup; label: string; kind: 'either' | 'together'; people: string[] }[] = [
   { id: 'mom_or_dad', label: 'Mom or Dad', kind: 'either', people: ['Kristen', 'Jesse'] },
   { id: 'mom_or_sereane', label: 'Mom or Sereane', kind: 'either', people: ['Kristen', 'Sereane'] },
   { id: 'dad_or_sereane', label: 'Dad or Sereane', kind: 'either', people: ['Jesse', 'Sereane'] },
   { id: 'mom_and_dad', label: 'Mom and Dad', kind: 'together', people: ['Kristen', 'Jesse'] },
   { id: 'mom_and_sereane', label: 'Mom and Sereane', kind: 'together', people: ['Kristen', 'Sereane'] },
   { id: 'dad_and_sereane', label: 'Dad and Sereane', kind: 'together', people: ['Jesse', 'Sereane'] },
+  { id: 'everyone', label: 'Everyone', kind: 'together', people: ['Jesse', 'Kristen', 'Sereane'] },
 ];
 const FALLBACK_COLORS: Record<string, string> = { Jesse: '#2dd4bf', Kristen: '#f472b6', Sereane: '#a78bfa' };
 const groupOf = (item: Item) =>
@@ -144,6 +146,7 @@ export default function App() {
   const [prioritySupported, setPrioritySupported] = useState(false);
   const [assigneeGroupSupported, setAssigneeGroupSupported] = useState(false);
   const [repeatSupported, setRepeatSupported] = useState(false);
+  const [repeatWeekdaysSupported, setRepeatWeekdaysSupported] = useState(false);
   const [updateBuildId, setUpdateBuildId] = useState<string | null>(null);
   // Mouse: drag after 8px so a plain click still opens the tile.
   // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
@@ -186,6 +189,10 @@ export default function App() {
     setAssigneeGroupSupported(!groupProbe.error);
     const repeatProbe = await supabase.from('items').select('repeat_type').limit(1);
     setRepeatSupported(!repeatProbe.error);
+    // Multi-day weekly (migration-repeat-weekdays.sql): before it runs,
+    // only the first selected day is saved (repeat_weekday fallback).
+    const weekdaysProbe = await supabase.from('items').select('repeat_weekdays').limit(1);
+    setRepeatWeekdaysSupported(!weekdaysProbe.error);
     setMembers(m.data as Member[]);
     setItems(i.data as Item[]);
     setComments(c.data as BoardComment[]);
@@ -407,12 +414,15 @@ export default function App() {
     const draft = { ...draftIn };
     if (!prioritySupported) delete draft.priority;
     if (!assigneeGroupSupported) delete draft.assignee_group;
-    if (!repeatSupported) { delete draft.repeat_type; delete draft.repeat_weekday; delete draft.repeat_monthday; }
+    if (!repeatSupported) { delete draft.repeat_type; delete draft.repeat_weekday; delete draft.repeat_weekdays; delete draft.repeat_monthday; }
+    else if (!repeatWeekdaysSupported) delete draft.repeat_weekdays;
     const friendly = (e: { message: string } | null) => {
       if (!e) return false;
-      setError(draft.category === 'homework' && /category|check/i.test(e.message)
-        ? 'Homework type needs the homework migration run in Supabase first (supabase/migration-homework.sql). Your task was not saved yet.'
-        : e.message);
+      setError(draft.assignee_group === 'everyone' && /assignee_group|check/i.test(e.message)
+        ? 'Everyone needs the everyone migration run in Supabase first (supabase/migration-everyone.sql). Your task was not saved yet.'
+        : draft.category === 'homework' && /category|check/i.test(e.message)
+          ? 'Homework type needs the homework migration run in Supabase first (supabase/migration-homework.sql). Your task was not saved yet.'
+          : e.message);
       return true;
     };
     if (editing && editing !== 'new') {
@@ -734,12 +744,12 @@ export default function App() {
                         </span>
                       ) : group && groupColors ? (
                         <span className="pill pill-assignee pill-combo" style={{
-                          background: `linear-gradient(90deg, ${groupColors[0]}57, ${groupColors[1]}57)`,
+                          background: `linear-gradient(90deg, ${groupColors.map((c) => `${c}57`).join(', ')})`,
                           borderColor: groupColors[0],
-                          boxShadow: `inset 0 0 0 1px ${groupColors[1]}59`,
+                          boxShadow: `inset 0 0 0 1px ${groupColors[groupColors.length - 1]}59`,
                         }}>
                           <span className="pill-avatar" aria-hidden="true" style={{
-                            background: `linear-gradient(90deg, ${groupColors[0]} 50%, ${groupColors[1]} 50%)`,
+                            background: `linear-gradient(90deg, ${groupColors.map((c, i) => `${c} ${(i * 100) / groupColors.length}% ${((i + 1) * 100) / groupColors.length}%`).join(', ')})`,
                           }} />
                           {group.label}
                         </span>
@@ -803,6 +813,7 @@ export default function App() {
           prioritySupported={prioritySupported}
           assigneeGroupSupported={assigneeGroupSupported}
           repeatSupported={repeatSupported}
+          repeatWeekdaysSupported={repeatWeekdaysSupported}
           today={today}
           postingAs={postingAs}
           onPostingAsChange={setPostingAs}
@@ -936,6 +947,7 @@ function ItemModal(props: {
   prioritySupported?: boolean;
   assigneeGroupSupported?: boolean;
   repeatSupported?: boolean;
+  repeatWeekdaysSupported?: boolean;
   today: string;
   // Posting-as lives in the add-task modal and the comment composer
   // (the header chips are a Show filter now). One shared state,
@@ -955,7 +967,18 @@ function ItemModal(props: {
   const [category, setCategory] = useState<Item['category']>(item?.category ?? 'errand');
   const [due, setDue] = useState(item?.due_date ?? '');
   const [repeat, setRepeat] = useState<RepeatType>(item ? repeatTypeOf(item) : 'none');
-  const [repeatWeekday, setRepeatWeekday] = useState(item?.repeat_weekday ?? weekdayOf(props.today));
+  // Weekly can repeat on several days (Sun/Wed/Fri). Seed from the
+  // stored array / legacy single day; new tasks seed today's weekday.
+  const initialWeekdays = item && repeatWeekdaysOf(item).length
+    ? repeatWeekdaysOf(item) : [weekdayOf(props.today)];
+  const [repeatWeekdays, setRepeatWeekdays] = useState<number[]>(initialWeekdays);
+  const toggleWeekday = (day: number) => setRepeatWeekdays((prev) => {
+    if (prev.includes(day)) {
+      // At least one day must stay selected.
+      return prev.length > 1 ? prev.filter((d) => d !== day) : prev;
+    }
+    return [...prev, day].sort((a, b) => a - b);
+  });
   // Monthly is picked as a calendar date (mm/dd/yyyy in the picker);
   // only its day-of-month is stored (repeat_monthday). The picked date
   // doubles as the first due date, so picking 01/15/2027 means due
@@ -997,7 +1020,7 @@ function ItemModal(props: {
     category !== (item?.category ?? 'errand') ||
     due !== (item?.due_date ?? '') ||
     repeat !== (item ? repeatTypeOf(item) : 'none') ||
-    repeatWeekday !== (item?.repeat_weekday ?? weekdayOf(props.today)) ||
+    repeatWeekdays.join(',') !== initialWeekdays.join(',') ||
     repeatMonthDate !== initialMonthDate ||
     priority !== (item?.priority ?? 'medium') ||
     commentBody.trim() !== '';
@@ -1102,10 +1125,12 @@ function ItemModal(props: {
     assignee_group: assignee.startsWith('group:')
       ? (assignee.slice(6) as AssigneeGroup) : null,
     due_date: repeat === 'none' ? (due || null)
-      : occurrenceOnOrAfter(due && due >= props.today ? due : props.today, repeat, repeatWeekday, repeatMonthday),
+      : occurrenceOnOrAfter(due && due >= props.today ? due : props.today, repeat, repeatWeekdays, repeatMonthday),
     daily: repeat === 'daily',
     repeat_type: repeat,
-    repeat_weekday: repeat === 'weekly' ? repeatWeekday : null,
+    // First selected day doubles as the pre-migration fallback.
+    repeat_weekday: repeat === 'weekly' ? repeatWeekdays[0] : null,
+    repeat_weekdays: repeat === 'weekly' ? repeatWeekdays : null,
     repeat_monthday: repeat === 'monthly' ? repeatMonthday : null,
     flagged: item?.flagged ?? false,
     priority,
@@ -1222,14 +1247,24 @@ function ItemModal(props: {
               </select>
             </label>
             {repeat === 'weekly' && (
-              <label>
-                Repeats on
-                <select value={repeatWeekday} aria-label="Repeats on"
-                  onChange={(e) => setRepeatWeekday(Number(e.target.value))}>
-                  {['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
-                    .map((d, i) => <option key={d} value={i}>{d}</option>)}
-                </select>
-              </label>
+              <div className="weekday-field">
+                <span className="weekday-label" id="repeats-on-label">Repeats on</span>
+                <div className="weekday-chips" role="group" aria-labelledby="repeats-on-label">
+                  {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d, i) => {
+                    const selected = repeatWeekdays.includes(i);
+                    return (
+                      <button key={d} type="button"
+                        className={`weekday-chip${selected ? ' chip-active' : ''}`}
+                        aria-pressed={selected}
+                        aria-label={['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][i]}
+                        title={selected && repeatWeekdays.length === 1 ? 'At least one day must stay selected' : undefined}
+                        onClick={() => toggleWeekday(i)}>
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
             {repeat === 'monthly' && (
               <label>
@@ -1247,6 +1282,12 @@ function ItemModal(props: {
             <span className="muted">
               Repeats monthly on day {repeatMonthday}
               {repeatMonthday >= 29 ? ' (clamps to month end in shorter months)' : ''}
+            </span>
+          )}
+          {repeat === 'weekly' && !props.repeatWeekdaysSupported && repeatWeekdays.length > 1 && (
+            <span className="muted">
+              Multiple days need the repeat-weekdays migration in Supabase first —
+              until then only the first selected day saves.
             </span>
           )}
           {!props.repeatSupported && (

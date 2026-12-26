@@ -26,12 +26,31 @@ const STATUSES = ["todo", "doing", "question", "waiting", "done"];
 const CATEGORIES = ["project", "fix", "buy", "errand", "chore", "homework"];
 const REPEAT_TYPES = ["none", "daily", "weekly", "monthly"];
 function repeatColumns(body: Record<string, unknown>, fallbackDaily: boolean) {
-  const repeat = oneOf(body.repeat_type, REPEAT_TYPES, fallbackDaily ? "daily" : "none");
+  const inferred = body.repeat_weekdays !== undefined || body.repeat_weekday !== undefined
+    ? "weekly"
+    : body.repeat_monthday !== undefined ? "monthly"
+    : fallbackDaily ? "daily" : "none";
+  const repeat = oneOf(body.repeat_type, REPEAT_TYPES, inferred);
   if (!repeat) return null;
   const wd = body.repeat_weekday, md = body.repeat_monthday;
-  if (repeat === "weekly" && !(Number.isInteger(wd) && (wd as number) >= 0 && (wd as number) <= 6)) return null;
+  // Weekly: repeat_weekdays array (e.g. [0,3,5] Sun/Wed/Fri) wins;
+  // legacy single repeat_weekday still accepted. First day is stored
+  // in repeat_weekday as the fallback for older clients.
+  let weekdays: number[] | null = null;
+  if (repeat === "weekly") {
+    if (body.repeat_weekdays !== undefined && body.repeat_weekdays !== null) {
+      const arr = body.repeat_weekdays;
+      if (!Array.isArray(arr) || arr.length < 1 || arr.length > 7 ||
+          !arr.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) return null;
+      weekdays = [...new Set(arr as number[])].sort((a, b) => a - b);
+    } else if (Number.isInteger(wd) && (wd as number) >= 0 && (wd as number) <= 6) {
+      weekdays = [wd as number];
+    } else return null;
+  }
   if (repeat === "monthly" && !(Number.isInteger(md) && (md as number) >= 1 && (md as number) <= 31)) return null;
-  return { repeat_type: repeat, repeat_weekday: repeat === "weekly" ? wd : null,
+  return { repeat_type: repeat,
+    repeat_weekday: weekdays ? weekdays[0] : null,
+    repeat_weekdays: weekdays,
     repeat_monthday: repeat === "monthly" ? md : null, daily: repeat === "daily" };
 }
 const PRIORITIES = ["low", "medium", "high", "urgent"];
@@ -45,7 +64,7 @@ const ASSIGNEE_MEMBERS: Record<string, string> = {
 // Combo assignees stored in items.assignee_group.
 const ASSIGNEE_GROUPS = [
   "mom_or_dad", "mom_or_sereane", "dad_or_sereane",
-  "mom_and_dad", "mom_and_sereane", "dad_and_sereane",
+  "mom_and_dad", "mom_and_sereane", "dad_and_sereane", "everyone",
 ];
 
 const UUID_RE =
@@ -231,7 +250,7 @@ async function actionList(): Promise<Response> {
     `items?household_id=eq.${HOUSEHOLD_ID}` +
       `&select=id,title,notes,status,category,priority,assignee_member_id,` +
       `assignee_group,created_by_member_id,due_date,flagged,daily,repeat_type,` +
-      `repeat_weekday,repeat_monthday,streak,` +
+      `repeat_weekday,repeat_weekdays,repeat_monthday,streak,` +
       `times_done,last_done_date,sort_order,created_at,updated_at` +
       `&order=status.asc,sort_order.asc`,
   );
@@ -275,7 +294,7 @@ async function actionAdd(body: Record<string, unknown>): Promise<Response> {
   const daily = boolOr(body.daily, false);
   if (daily === null) return fail(400, "daily must be a boolean");
   const repeat = repeatColumns(body, daily);
-  if (!repeat) return fail(400, "repeat_type none/daily/weekly/monthly; weekly needs repeat_weekday 0-6, monthly needs repeat_monthday 1-31");
+  if (!repeat) return fail(400, "repeat_type none/daily/weekly/monthly; weekly needs repeat_weekdays [0-6,...] or repeat_weekday 0-6, monthly needs repeat_monthday 1-31");
 
   const row = {
     household_id: HOUSEHOLD_ID,
@@ -399,9 +418,11 @@ async function actionUpdate(body: Record<string, unknown>): Promise<Response> {
     if (flagged === null) return fail(400, "flagged must be a boolean");
     patch.flagged = flagged;
   }
-  if (f.repeat_type !== undefined || f.daily !== undefined) {
+  if (f.repeat_type !== undefined || f.daily !== undefined ||
+      f.repeat_weekday !== undefined || f.repeat_weekdays !== undefined ||
+      f.repeat_monthday !== undefined) {
     const repeat = repeatColumns(f, f.daily === true);
-    if (!repeat) return fail(400, "repeat_type none/daily/weekly/monthly; weekly needs repeat_weekday 0-6, monthly needs repeat_monthday 1-31");
+    if (!repeat) return fail(400, "repeat_type none/daily/weekly/monthly; weekly needs repeat_weekdays [0-6,...] or repeat_weekday 0-6, monthly needs repeat_monthday 1-31");
     Object.assign(patch, repeat);
   }
   // Anything else in fields is ignored on purpose (whitelist only).
