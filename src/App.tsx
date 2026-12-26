@@ -514,8 +514,6 @@ export default function App() {
           </button>
           </>
         )}
-        <button type="button" className="add-button" onClick={() => setEditing('new')}>+ Add task</button>
-        <button type="button" className="ghost-button" onClick={() => supabase?.auth.signOut()}>Sign out</button>
       </header>
 
       {showIosHint && (
@@ -544,6 +542,12 @@ export default function App() {
       )}
       {error && <div className="error-banner" role="alert">{error}</div>}
       {loading && <p className="muted center">Loading the board…</p>}
+
+      <div className="add-task-row">
+        <button type="button" className="add-button add-task-button" onClick={() => setEditing('new')}>
+          + Add task
+        </button>
+      </div>
 
       <DndContext
         sensors={sensors}
@@ -645,6 +649,13 @@ export default function App() {
       </DndContext>
 
       <footer className="footer">Signed in as {session.user.email} · updates live</footer>
+      <button
+        type="button"
+        className="sign-out-button"
+        onClick={() => supabase?.auth.signOut()}
+      >
+        Sign out
+      </button>
 
       {editing && (
         <ItemModal
