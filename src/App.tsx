@@ -530,9 +530,18 @@ export default function App() {
                     </div>
                     {item.notes && <p className="card-notes">{item.notes}</p>}
                     <div className="card-meta">
-                      <span className="pill">
-                        {assignee ? assignee.display_name : 'Either'}
-                      </span>
+                      {assignee ? (
+                        <span className="pill pill-assignee" style={{
+                          background: `${assignee.color}33`,
+                          borderColor: assignee.color,
+                          color: assignee.color,
+                        }}>
+                          <span className="pill-avatar" style={{ background: assignee.color }} aria-hidden="true">{assignee.display_name[0]}</span>
+                          {assignee.display_name}
+                        </span>
+                      ) : (
+                        <span className="pill">Either</span>
+                      )}
                       {item.category === 'chore' && <span className="pill pill-chore">Chore</span>}
                       {item.priority && item.priority !== 'medium' && (
                         <span className={`pill pill-priority-${item.priority}`}>
