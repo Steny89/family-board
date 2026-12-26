@@ -853,132 +853,40 @@ function ItemModal(props: {
   const requestCloseRef = useRef(requestClose);
   requestCloseRef.current = requestClose;
 
-  // Lock the board behind the modal and stop scroll chaining: scrolling
-  // past the modal's top/bottom must not scroll the columns/page behind
-  // it. At the limit the modal gives a small rubber-band jiggle instead.
+  // Lock the board behind the modal. Scrolling inside the modal is
+  // fully native (momentum + iOS rubber-band overscroll): no JS
+  // touch/wheel handlers, which previously fought Safari's scroller
+  // and made it feel wonky. The fixed-position body lock stops the
+  // page behind from moving or chaining.
   useEffect(() => {
-    const html = document.documentElement;
     const body = document.body;
-    const prevHtmlOverflow = html.style.overflow;
-    const prevBodyOverflow = body.style.overflow;
-    html.style.overflow = 'hidden';
+    const scrollY = window.scrollY;
+    const prev = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      overflow: body.style.overflow,
+    };
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
     body.style.overflow = 'hidden';
     body.classList.add('modal-open');
-
-    const backdrop = backdropRef.current;
-    const modal = modalRef.current;
-    const scroller = bodyRef.current;
-    let bounceTimer: number | undefined;
-    const jiggle = (direction: 'down' | 'up') => {
-      if (!modal) return;
-      modal.style.transition = '';
-      modal.style.transform = '';
-      modal.classList.remove('modal-bounce-down', 'modal-bounce-up');
-      // Restart the animation even on repeated overscroll.
-      void modal.offsetWidth;
-      modal.classList.add(direction === 'down' ? 'modal-bounce-down' : 'modal-bounce-up');
-      window.clearTimeout(bounceTimer);
-      document.removeEventListener('keydown', onKey);
-      bounceTimer = window.setTimeout(() => {
-        modal.classList.remove('modal-bounce-down', 'modal-bounce-up');
-      }, 380);
-    };
-    const atTop = () => !scroller || scroller.scrollTop <= 0;
-    const atBottom = () =>
-      !scroller || scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
-    // A nested textarea that can still scroll in this direction owns the
-    // gesture; only jiggle once it (and the modal) are at their limit.
-    const nestedCanScroll = (target: EventTarget | null, deltaY: number) => {
-      const el = (target as HTMLElement | null)?.closest?.('textarea');
-      if (!el || el.scrollHeight <= el.clientHeight + 1) return false;
-      return deltaY < 0
-        ? el.scrollTop > 0
-        : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaY === 0 || nestedCanScroll(e.target, e.deltaY)) return;
-      // Textarea at its own limit (or not scrollable): don't let it be a
-      // wheel dead zone — hand the delta to the modal body scroller.
-      const ta = (e.target as HTMLElement | null)?.closest?.('textarea');
-      if (ta && scroller && ((e.deltaY > 0 && !atBottom()) || (e.deltaY < 0 && !atTop()))) {
-        e.preventDefault();
-        scroller.scrollTop += e.deltaY;
-        return;
-      }
-      const insideModal = modal?.contains(e.target as Node);
-      if (!insideModal) {
-        // Wheel over the backdrop: never scroll the board behind it.
-        e.preventDefault();
-        jiggle(e.deltaY < 0 ? 'down' : 'up');
-      } else if (e.deltaY < 0 && atTop()) {
-        e.preventDefault();
-        jiggle('down');
-      } else if (e.deltaY > 0 && atBottom()) {
-        e.preventDefault();
-        jiggle('up');
-      }
-    };
-
-    // Touch rubber-band: once the modal is at its limit, dragging further
-    // pulls the modal with resistance and it springs back on release.
-    let lastY: number | null = null;
-    let overscroll = 0;
-    const onTouchStart = (e: TouchEvent) => {
-      lastY = e.touches[0]?.clientY ?? null;
-      overscroll = 0;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (!modal || lastY === null || e.touches.length !== 1) return;
-      const y = e.touches[0].clientY;
-      const delta = y - lastY;
-      lastY = y;
-      if (!modal.contains(e.target as Node)) {
-        e.preventDefault(); // backdrop touch-drag: board stays put
-        return;
-      }
-      if (nestedCanScroll(e.target, -delta)) { overscroll = 0; return; }
-      if ((atTop() && delta > 0) || (atBottom() && delta < 0)) {
-        overscroll += delta;
-        e.preventDefault();
-        const pull = Math.max(-30, Math.min(30, overscroll * 0.4));
-        modal.style.transition = 'none';
-        modal.style.transform = `translateY(${pull}px)`;
-      } else if (overscroll !== 0) {
-        overscroll = 0;
-        modal.style.transition = 'transform 240ms ease';
-        modal.style.transform = '';
-      }
-    };
-    const onTouchEnd = () => {
-      lastY = null;
-      if (modal && overscroll !== 0) {
-        modal.style.transition = 'transform 320ms cubic-bezier(0.2, 1.6, 0.4, 1)';
-        modal.style.transform = '';
-      }
-      overscroll = 0;
-    };
-
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') requestCloseRef.current();
     };
     document.addEventListener('keydown', onKey);
-    backdrop?.addEventListener('wheel', onWheel, { passive: false });
-    backdrop?.addEventListener('touchstart', onTouchStart, { passive: true });
-    backdrop?.addEventListener('touchmove', onTouchMove, { passive: false });
-    backdrop?.addEventListener('touchend', onTouchEnd);
-    backdrop?.addEventListener('touchcancel', onTouchEnd);
     return () => {
-      window.clearTimeout(bounceTimer);
       document.removeEventListener('keydown', onKey);
-      backdrop?.removeEventListener('wheel', onWheel);
-      backdrop?.removeEventListener('touchstart', onTouchStart);
-      backdrop?.removeEventListener('touchmove', onTouchMove);
-      backdrop?.removeEventListener('touchend', onTouchEnd);
-      backdrop?.removeEventListener('touchcancel', onTouchEnd);
-      html.style.overflow = prevHtmlOverflow;
-      body.style.overflow = prevBodyOverflow;
+      body.style.position = prev.position;
+      body.style.top = prev.top;
+      body.style.left = prev.left;
+      body.style.right = prev.right;
+      body.style.overflow = prev.overflow;
       body.classList.remove('modal-open');
+      window.scrollTo(0, scrollY);
     };
   }, []);
 

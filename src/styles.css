@@ -334,9 +334,9 @@ input:focus, textarea:focus, select:focus { outline: 2px solid rgba(45,212,191,.
   border-color: rgba(160, 238, 226, 0.45);
 }
 .card-done:hover .card-title, .card-done:focus-visible .card-title { color: #d3e4de; }
-/* While a tile is open the board behind it must not scroll. The modal
-   contains its own overscroll and jiggles at its limits instead of
-   chaining the scroll to the columns/page behind it. */
+/* While a tile is open the board behind it must not scroll (JS also
+   fixed-locks body). The modal body scrolls natively with momentum
+   and iOS rubber-band overscroll. */
 body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(2,10,16,.72);
@@ -352,7 +352,6 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
   border: 1px solid var(--border); border-radius: 24px;
   background: #0a2233; padding: 0;
   display: flex; flex-direction: column;
-  will-change: transform;
   box-shadow: 0 30px 70px rgba(0,0,0,.55);
 }
 .modal-header {
@@ -369,13 +368,18 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .modal-close:hover { background: rgba(255,255,255,.14); }
 .modal-body {
   flex: 1 1 auto; min-height: 0;
-  overflow-y: auto; overscroll-behavior: contain;
+  overflow-y: auto;
+  /* auto (not contain) lets iOS show its native rubber-band bounce
+     at the limits; the fixed body lock stops chaining behind. */
+  overscroll-behavior-y: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding: 14px 20px 16px;
   display: flex; flex-direction: column; gap: 11px;
   scrollbar-width: thin;
   scrollbar-color: rgba(94,234,212,.4) transparent;
 }
+.modal-body > * { flex: none; }
 .modal-body::-webkit-scrollbar { width: 7px; }
 .modal-body::-webkit-scrollbar-track { background: transparent; }
 .modal-body::-webkit-scrollbar-thumb {
@@ -406,23 +410,6 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
   .modal-backdrop { padding: 8px; }
   .modal { width: 100%; max-height: 96vh; max-height: 96dvh; border-radius: 20px; }
   .modal-header, .modal-body, .modal-footer { padding-left: 14px; padding-right: 14px; }
-}
-@keyframes modal-bounce-down {
-  0% { transform: translateY(0); }
-  35% { transform: translateY(10px); }
-  65% { transform: translateY(-3px); }
-  100% { transform: translateY(0); }
-}
-@keyframes modal-bounce-up {
-  0% { transform: translateY(0); }
-  35% { transform: translateY(-10px); }
-  65% { transform: translateY(3px); }
-  100% { transform: translateY(0); }
-}
-.modal-bounce-down { animation: modal-bounce-down 360ms ease; }
-.modal-bounce-up { animation: modal-bounce-up 360ms ease; }
-@media (prefers-reduced-motion: reduce) {
-  .modal-bounce-down, .modal-bounce-up { animation: none; }
 }
 .modal h2, .modal h3 { margin: 0; }
 .form-row { display: flex; flex-wrap: wrap; gap: 12px; }
