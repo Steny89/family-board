@@ -1238,16 +1238,21 @@ function ItemModal(props: {
             </label>
           )}
         </div>
-        <label className="check reminder-check">
-          <input type="checkbox" checked={showReminder}
-            disabled={!props.showReminderSupported}
-            onChange={(e) => setShowReminder(e.target.checked)} />
-          Show reminder
-          <span className="muted">(due today/tomorrow banner at the top)</span>
-          {!props.showReminderSupported && (
-            <span className="muted">Needs the show-reminder migration in Supabase first</span>
-          )}
-        </label>
+        {/* Reminder toggle only matters when the task can land in the
+            due banner: it repeats or has a due date. Hidden otherwise;
+            the value (default on) is left untouched. */}
+        {(repeat !== 'none' || due !== '') && (
+          <label className="check reminder-check">
+            <input type="checkbox" checked={showReminder}
+              disabled={!props.showReminderSupported}
+              onChange={(e) => setShowReminder(e.target.checked)} />
+            Show reminder
+            <span className="muted">(due today/tomorrow banner at the top)</span>
+            {!props.showReminderSupported && (
+              <span className="muted">Needs the show-reminder migration in Supabase first</span>
+            )}
+          </label>
+        )}
         <div className="repeat-field">
           <div className="repeat-row">
             <label>
