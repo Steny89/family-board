@@ -140,6 +140,16 @@ export default function App() {
   useEffect(() => { localStorage.setItem('fb-wall', wall ? '1' : '0'); }, [wall]);
 
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
+  // 'Wall Tablet' is a login, not a person: never offer it in the
+  // posting-as picker, Post as dropdown, or assignee select.
+  const people = useMemo(
+    () => members.filter((m) => m.id !== '55555555-5555-5555-5555-555555555555' && m.display_name !== 'Wall Tablet'),
+    [members],
+  );
+  useEffect(() => {
+    // Wall-tablet login (or stale posting-as): default to the first person.
+    if (people.length && !people.some((m) => m.id === postingAs)) setPostingAs(people[0].id);
+  }, [people, postingAs]);
   const commentCount = useMemo(() => {
     const map = new Map<string, number>();
     for (const c of comments) map.set(c.item_id, (map.get(c.item_id) ?? 0) + 1);
@@ -281,7 +291,7 @@ export default function App() {
         </div>
         <div className="posting" role="group" aria-label="Posting as">
           <span className="posting-label">Posting as</span>
-          {members.map((m) => (
+          {people.map((m) => (
             <button
               key={m.id}
               type="button"
@@ -385,7 +395,7 @@ export default function App() {
       {editing && (
         <ItemModal
           item={editing === 'new' ? null : editing}
-          members={members}
+          members={people}
           comments={editing === 'new' ? [] : comments.filter((c) => c.item_id === editing.id)}
           memberById={memberById}
           onClose={() => setEditing(null)}
