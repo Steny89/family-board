@@ -501,3 +501,28 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
   color: #c9ddd7;
 }
 .complete-button-modal { width: auto; min-height: 48px; padding: 12px 22px; }
+
+/* Question flow: tile ❓, question chip, composer mode toggle. */
+.card-actions { display: flex; gap: 8px; }
+.card-actions .complete-button { flex: 1; width: auto; }
+.question-button {
+  flex: none; width: 48px; min-height: 44px; padding: 0;
+  border: 1px solid rgba(192, 132, 252, 0.55); border-radius: 999px;
+  background: rgba(88, 28, 135, 0.45);
+  font: inherit; font-size: 17px; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: filter 140ms ease, transform 140ms ease;
+}
+.question-button:hover, .question-button:focus-visible { filter: brightness(1.25); }
+.question-button:active { transform: scale(0.96); }
+.pill-question {
+  background: rgba(192, 132, 252, 0.22); color: #e9d5ff;
+  border: 1px solid rgba(192, 132, 252, 0.55); font-weight: 800;
+  margin-bottom: 5px;
+}
+.composer-mode-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.answered-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  border: 1px solid rgba(192, 132, 252, 0.45); border-radius: 14px;
+  background: rgba(88, 28, 135, 0.25); padding: 10px 14px; font-weight: 700;
+}

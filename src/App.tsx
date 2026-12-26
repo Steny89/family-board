@@ -52,6 +52,15 @@ const assigneeValueOf = (item: Item | null) =>
     : item.assignee_member_id ? `member:${item.assignee_member_id}`
     : 'group:mom_or_dad';
 
+// Questions are comments with a "[Question for X] " body prefix — no
+// schema migration needed. The board renders the prefix as a chip.
+// (Limitation: renaming a person won't rewrite old question chips.)
+const QUESTION_PREFIX = /^\[Question for ([^\]]+)\]\s*/;
+const parseQuestion = (body: string) => {
+  const m = body.match(QUESTION_PREFIX);
+  return m ? { forLabel: m[1], text: body.slice(m[0].length) } : null;
+};
+
 // Wall-tablet controls (Stay awake / Refresh / Full screen) are only
 // needed on the tablet, so they only show in the installed home-screen
 // app (standalone/fullscreen display mode) or on a tablet-sized touch
@@ -123,6 +132,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
+  const [openQuestion, setOpenQuestion] = useState(false);
   const [dragOver, setDragOver] = useState<ItemStatus | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [prioritySupported, setPrioritySupported] = useState(false);
@@ -419,6 +429,34 @@ export default function App() {
     loadBoard(householdId);
   };
 
+  // Post a question comment, move the task to Questions, and assign it
+  // to whoever the question is for (single member or combo group).
+  const askQuestion = async (item: Item, body: string, questionFor: string) => {
+    if (!supabase || !householdId || !body.trim()) return;
+    const label = questionFor.startsWith('member:')
+      ? memberById.get(questionFor.slice(7))?.display_name ?? 'Someone'
+      : ASSIGNEE_GROUPS.find((g) => g.id === questionFor.slice(6))?.label ?? 'Mom or Dad';
+    fail((await supabase.from('comments').insert({
+      item_id: item.id,
+      household_id: householdId,
+      author_member_id: postingAs || null,
+      parent_id: null,
+      body: `[Question for ${label}] ${body.trim()}`,
+    })).error);
+    const patch: Partial<Item> = {
+      status: 'question',
+      assignee_member_id: questionFor.startsWith('member:') ? questionFor.slice(7) : null,
+    };
+    if (assigneeGroupSupported) {
+      patch.assignee_group = questionFor.startsWith('group:')
+        ? (questionFor.slice(6) as AssigneeGroup) : null;
+    }
+    fail((await supabase.from('items').update(patch).eq('id', item.id)).error);
+    setEditing(null);
+    setOpenQuestion(false);
+    loadBoard(householdId);
+  };
+
   // Returns an error message, or null on success. Confirmation is inline in
   // the modal (window.confirm can be suppressed / missed, and the page-level
   // error banner renders behind the modal backdrop — both read as "nothing
@@ -618,7 +656,7 @@ export default function App() {
                 );
                 const count = commentCount.get(item.id) ?? 0;
                 return (
-                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} onOpen={() => setEditing(item)}>
+                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} onOpen={() => { setOpenQuestion(false); setEditing(item); }}>
                     <div className="card-title">
                       {item.flagged && <span aria-label="Flagged">⚑ </span>}
                       {item.title}
@@ -677,6 +715,23 @@ export default function App() {
                       >
                         {col.id === 'done' ? '↩ Reopen' : '✓ Complete'}
                       </button>
+                      <button
+                        type="button"
+                        className="question-button"
+                        aria-label={`Ask a question about ${item.title}`}
+                        title="Ask a question"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenQuestion(true);
+                          setEditing(item);
+                        }}
+                      >
+                        ❓
+                      </button>
                     </div>
                   </DraggableCard>
                 );
@@ -712,10 +767,12 @@ export default function App() {
           members={people}
           comments={editing === 'new' ? [] : comments.filter((c) => c.item_id === editing.id)}
           memberById={memberById}
-          onClose={() => setEditing(null)}
+          onClose={() => { setEditing(null); setOpenQuestion(false); }}
           onSave={saveItem}
           onDelete={editing === 'new' ? undefined : () => deleteItem(editing)}
           onComment={editing === 'new' ? undefined : (body, parentId) => addComment(editing, body, parentId)}
+          onQuestion={editing === 'new' ? undefined : (body, questionFor) => askQuestion(editing, body, questionFor)}
+          initialQuestionMode={openQuestion}
           onDeleteComment={editing === 'new' ? undefined : deleteComment}
           prioritySupported={prioritySupported}
           assigneeGroupSupported={assigneeGroupSupported}
@@ -845,6 +902,8 @@ function ItemModal(props: {
   onSave: (draft: Partial<Item> & { title: string }) => void;
   onDelete?: () => void;
   onComment?: (body: string, parentId: string | null) => void;
+  onQuestion?: (body: string, questionFor: string) => void;
+  initialQuestionMode?: boolean;
   onDeleteComment?: (comment: BoardComment) => Promise<string | null>;
   prioritySupported?: boolean;
   assigneeGroupSupported?: boolean;
@@ -869,6 +928,19 @@ function ItemModal(props: {
   const [priority, setPriority] = useState<NonNullable<Item['priority']>>(item?.priority ?? 'medium');
   const [commentBody, setCommentBody] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [questionMode, setQuestionMode] = useState(!!props.initialQuestionMode);
+  const [questionFor, setQuestionFor] = useState(assigneeValueOf(item));
+  const commentRef = useRef<HTMLTextAreaElement>(null);
+  // Tile ❓ opens straight into the question composer, focused.
+  useEffect(() => {
+    if (props.initialQuestionMode) {
+      const t = setTimeout(() => {
+        commentRef.current?.scrollIntoView({ block: 'center' });
+        commentRef.current?.focus();
+      }, 60);
+      return () => clearTimeout(t);
+    }
+  }, [props.initialQuestionMode]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
   const [commentError, setCommentError] = useState<string | null>(null);
@@ -1108,22 +1180,72 @@ function ItemModal(props: {
                   <div><strong>{authorName(c)}</strong> <span className="muted">{new Date(c.created_at).toLocaleString()}</span></div>
                   {deleteControl(c, 'Delete comment')}
                 </div>
-                <p>{c.body}</p>
+                {(() => { const q = parseQuestion(c.body); return q ? (
+                  <p><span className="pill pill-question">❓ Question for {q.forLabel}</span><br />{q.text}</p>
+                ) : <p>{c.body}</p>; })()}
                 {replies(c.id).map((r) => (
                   <div key={r.id} className="comment reply">
                     <div className="comment-head">
                       <div><strong>{authorName(r)}</strong> <span className="muted">{new Date(r.created_at).toLocaleString()}</span></div>
                       {deleteControl(r, 'Delete answer')}
                     </div>
-                    <p>{r.body}</p>
+                    {(() => { const q = parseQuestion(r.body); return q ? (
+                      <p><span className="pill pill-question">❓ Question for {q.forLabel}</span><br />{q.text}</p>
+                    ) : <p>{r.body}</p>; })()}
                   </div>
                 ))}
                 <button type="button" className="ghost-button answer-button" onClick={() => setReplyTo(c.id)}>Answer</button>
               </div>
             ))}
+            {props.effectiveStatus === 'question' && (
+              <div className="answered-row">
+                <span>❓ Waiting on a question</span>
+                <span className="spacer" />
+                <button type="button" className="complete-button complete-button-modal"
+                  disabled={!title.trim()}
+                  onClick={() => props.onSave(draftWithStatus('todo'))}>
+                  ✓ Answered → To do
+                </button>
+              </div>
+            )}
+            <div className="composer-mode-row">
+              <button type="button" className={`ghost-button small${!questionMode ? ' chip-active' : ''}`}
+                aria-pressed={!questionMode}
+                onClick={() => setQuestionMode(false)}>
+                💬 Comment
+              </button>
+              <button type="button" className={`ghost-button small${questionMode ? ' chip-active' : ''}`}
+                aria-pressed={questionMode}
+                onClick={() => { setQuestionMode(true); setReplyTo(null); }}>
+                ❓ Ask a question
+              </button>
+            </div>
+            {questionMode && (
+              <label>
+                Question for:
+                <select value={questionFor} onChange={(e) => setQuestionFor(e.target.value)}
+                  aria-label="Question for">
+                  <optgroup label="One person">
+                    {members.map((m) => <option key={m.id} value={`member:${m.id}`}>{m.display_name}</option>)}
+                  </optgroup>
+                  <optgroup label="Either">
+                    {ASSIGNEE_GROUPS.filter((g) => g.kind === 'either').map((g) => (
+                      <option key={g.id} value={`group:${g.id}`}>{g.label}</option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Together">
+                    {ASSIGNEE_GROUPS.filter((g) => g.kind === 'together').map((g) => (
+                      <option key={g.id} value={`group:${g.id}`}>{g.label}</option>
+                    ))}
+                  </optgroup>
+                </select>
+                <span className="muted">Posting moves this task to Questions and assigns it to them.</span>
+              </label>
+            )}
             <label>
-              {replyTo ? 'Your answer' : 'Add a comment'}
-              <textarea rows={2} value={commentBody} onChange={(e) => setCommentBody(e.target.value)} />
+              {questionMode ? 'Your question' : replyTo ? 'Your answer' : 'Add a comment'}
+              <textarea rows={2} ref={commentRef} value={commentBody}
+                onChange={(e) => setCommentBody(e.target.value)} />
             </label>
             <div className="modal-actions comment-composer-actions">
               <label className="post-as">
@@ -1146,9 +1268,16 @@ function ItemModal(props: {
                 type="button"
                 className="add-button"
                 disabled={!commentBody.trim()}
-                onClick={() => { props.onComment!(commentBody, replyTo); setCommentBody(''); setReplyTo(null); }}
+                onClick={() => {
+                  if (questionMode && props.onQuestion) {
+                    props.onQuestion(commentBody, questionFor);
+                  } else {
+                    props.onComment!(commentBody, replyTo);
+                  }
+                  setCommentBody(''); setReplyTo(null);
+                }}
               >
-                Post
+                {questionMode ? '❓ Ask' : 'Post'}
               </button>
             </div>
           </div>
