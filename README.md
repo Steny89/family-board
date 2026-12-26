@@ -29,9 +29,9 @@ Push = deploy. No manual steps.
    - **service_role key** — NEVER put this in this repo, frontend code, or chat. It bypasses all security.
 4. Hand Lexi the Project URL + anon key when Phase 2 starts (they'll live in `src/lib/supabase.ts`).
 
-### 3. Install on the wall iPad (later, Phase 5)
+### 3. Install on the wall iPad
 
-Open the site in Safari → Share → **Add to Home Screen**. It launches full-screen with no browser bars.
+Open the site in Safari → Share → **Add to Home Screen**, then launch it from the new icon. It opens full-screen (standalone PWA, no Safari bars), stays signed in, and holds a wake lock so the screen stays on. On desktop/Android the **Full screen** button in the header does the same via the Fullscreen API.
 
 ## Local development
 
@@ -50,9 +50,9 @@ npm run dev
 
 0. **Setup + shell** ✅ repo, deploy pipeline, dark UI shell
 1. **Schema + RLS** ✅ `supabase/schema.sql`, proven strangers see nothing
-2. **Auth + board** ✅ login, live items/comments, add/edit/delete/move, comments+answers, posting-as, daily streaks, realtime, wall view
-3. PWA polish + wake-lock
-4. Migrate items from the Muse space, cut over
+2. **Auth + board** ✅ login, live items/comments, add/edit/delete/move, comments+answers, posting-as, daily streaks, realtime
+3. **PWA + full screen** ✅ standalone/fullscreen manifest, generated icons, wake lock, iOS Add-to-Home-Screen hint
+4. **Migrate items** ✅ 12 tasks + comments moved behind login
 
 ## Config
 

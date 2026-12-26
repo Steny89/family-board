@@ -31,6 +31,21 @@ const PRIORITIES: { id: NonNullable<Item['priority']>; label: string }[] = [
 ];
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 
+// Full screen: desktop/Android get the Fullscreen API button. iOS/iPadOS
+// Safari has no usable element fullscreen for a web page, so there the
+// route is Add to Home Screen -> standalone PWA (no browser bars).
+const isStandalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches ||
+  window.matchMedia('(display-mode: fullscreen)').matches ||
+  (navigator as { standalone?: boolean }).standalone === true;
+const isIOS = () =>
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const fullscreenSupported = () =>
+  typeof document !== 'undefined' &&
+  (!!document.documentElement.requestFullscreen ||
+    !!(document.documentElement as { webkitRequestFullscreen?: unknown }).webkitRequestFullscreen);
+
 function useClock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -50,7 +65,15 @@ export default function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [comments, setComments] = useState<BoardComment[]>([]);
   const [postingAs, setPostingAs] = useState<string>(() => localStorage.getItem('fb-posting-as') ?? '');
-  const [wall, setWall] = useState(() => localStorage.getItem('fb-wall') === '1');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [standalone] = useState(isStandalone);
+  // Wake lock: keep the wall tablet's screen on while the board is open.
+  // Default on, toggle persists per device.
+  const [wakeEnabled, setWakeEnabled] = useState(() => localStorage.getItem('fb-wake-lock') !== '0');
+  const [wakeStatus, setWakeStatus] = useState<'active' | 'unsupported' | 'denied' | 'off'>('off');
+  const [showIosHint, setShowIosHint] = useState(
+    () => isIOS() && !isStandalone() && localStorage.getItem('fb-ios-hint-dismissed') !== '1',
+  );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
@@ -137,7 +160,55 @@ export default function App() {
   }, [householdId, loadBoard]);
 
   useEffect(() => { if (postingAs) localStorage.setItem('fb-posting-as', postingAs); }, [postingAs]);
-  useEffect(() => { localStorage.setItem('fb-wall', wall ? '1' : '0'); }, [wall]);
+  useEffect(() => { localStorage.removeItem('fb-wall'); }, []);
+
+  // Track fullscreen so the button label flips to Exit.
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  // Keep the wall tablet awake while the board is open (standalone,
+  // fullscreen, or plain browser — Jesse asked "will it keep tablet on?").
+  // The lock auto-releases when the page hides, so re-acquire on
+  // visibilitychange. iPadOS Safari supports navigator.wakeLock in recent
+  // versions; where unsupported we say so in the header toggle title and
+  // the fallback is iPad Settings -> Display & Brightness -> Auto-Lock.
+  useEffect(() => { localStorage.setItem('fb-wake-lock', wakeEnabled ? '1' : '0'); }, [wakeEnabled]);
+  useEffect(() => {
+    if (!wakeEnabled) { setWakeStatus('off'); return; }
+    type WakeLockSentinel = { release: () => Promise<void>; addEventListener?: (t: string, fn: () => void) => void };
+    const wakeLock = (navigator as { wakeLock?: { request: (t: string) => Promise<WakeLockSentinel> } }).wakeLock;
+    if (!wakeLock) { setWakeStatus('unsupported'); return; }
+    let lock: WakeLockSentinel | null = null;
+    let cancelled = false;
+    const acquire = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        lock = await wakeLock.request('screen');
+        if (cancelled) { lock.release().catch(() => {}); return; }
+        setWakeStatus('active');
+        lock.addEventListener?.('release', () => { if (!cancelled) setWakeStatus('off'); });
+      } catch { if (!cancelled) setWakeStatus('denied'); }
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') acquire(); };
+    acquire();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      lock?.release().catch(() => {});
+    };
+  }, [wakeEnabled]);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+      else (document.documentElement as { webkitRequestFullscreen?: () => void }).webkitRequestFullscreen?.();
+    } catch { /* iOS Safari: Add to Home Screen is the route */ }
+  };
 
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
   // 'Wall Tablet' is a login, not a person: never offer it in the
@@ -276,7 +347,7 @@ export default function App() {
         (a.sort_order - b.sort_order));
 
   return (
-    <div className={`shell${wall ? ' wall' : ''}`}>
+    <div className="shell">
       <header className="header">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">⌂</div>
@@ -304,13 +375,47 @@ export default function App() {
             </button>
           ))}
         </div>
-        <button type="button" className="ghost-button" onClick={() => setWall(!wall)}>
-          {wall ? 'Normal view' : 'Wall view'}
+        <button
+          type="button"
+          className="ghost-button"
+          aria-pressed={wakeEnabled}
+          title={
+            wakeStatus === 'unsupported'
+              ? 'Wake lock not supported in this browser — set iPad Settings → Display & Brightness → Auto-Lock to Never (while plugged in) to keep the screen on'
+              : wakeStatus === 'denied'
+                ? 'Wake lock was denied — check battery saver settings, or set Auto-Lock to Never while plugged in'
+                : 'Keep this screen on while the board is open'
+          }
+          onClick={() => setWakeEnabled(!wakeEnabled)}
+        >
+          <span className={`wake-dot${wakeStatus === 'active' ? ' wake-dot-on' : ''}`} aria-hidden="true" />
+          Stay awake{wakeStatus === 'unsupported' ? ' (unsupported)' : wakeEnabled ? ': on' : ': off'}
         </button>
+        {fullscreenSupported() && !standalone && (
+          <button type="button" className="ghost-button" onClick={toggleFullscreen}>
+            {isFullscreen ? 'Exit full screen' : 'Full screen'}
+          </button>
+        )}
         <button type="button" className="add-button" onClick={() => setEditing('new')}>+ Add task</button>
         <button type="button" className="ghost-button" onClick={() => supabase?.auth.signOut()}>Sign out</button>
       </header>
 
+      {showIosHint && (
+        <div className="ios-hint" role="note">
+          <span>
+            For true full screen on this iPad: tap <strong>Share</strong> →{' '}
+            <strong>Add to Home Screen</strong>, then open Family Board from the
+            new icon — no Safari bars, stays signed in.
+          </span>
+          <button
+            type="button"
+            className="ghost-button small"
+            onClick={() => { localStorage.setItem('fb-ios-hint-dismissed', '1'); setShowIosHint(false); }}
+          >
+            Got it
+          </button>
+        </div>
+      )}
       {error && <div className="error-banner" role="alert">{error}</div>}
       {loading && <p className="muted center">Loading the board…</p>}
 
