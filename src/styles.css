@@ -259,3 +259,10 @@ label.check input { min-height: 0; width: 20px; height: 20px; }
 .wall .clock-time { font-size: clamp(44px, 5vw, 64px); }
 .wall .card-notes { font-size: 16px; -webkit-line-clamp: 4; line-clamp: 4; }
 .wall .pill { font-size: 14px; padding: 3px 10px; }
+.comment-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.comment-delete {
+  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 999px;
+  border: 1px solid var(--border); background: rgba(248,113,113,.08);
+  color: #fca5a5; font-size: 20px; line-height: 1; cursor: pointer;
+}
+.comment-delete:hover { background: rgba(248,113,113,.22); color: #fecaca; }

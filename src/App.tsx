@@ -207,6 +207,16 @@ export default function App() {
     loadBoard(householdId);
   };
 
+  const deleteComment = async (comment: BoardComment, replyCount: number) => {
+    if (!supabase || !householdId) return;
+    const warning = replyCount > 0
+      ? `Delete this comment and its ${replyCount} ${replyCount === 1 ? 'answer' : 'answers'}?`
+      : 'Delete this comment?';
+    if (!window.confirm(warning)) return;
+    fail((await supabase.from('comments').delete().eq('id', comment.id)).error);
+    loadBoard(householdId);
+  };
+
   // ---- screens ------------------------------------------------------------
   const dateLabel = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: TIMEZONE });
   const timeLabel = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TIMEZONE });
@@ -355,6 +365,7 @@ export default function App() {
           onSave={saveItem}
           onDelete={editing === 'new' ? undefined : () => deleteItem(editing)}
           onComment={editing === 'new' ? undefined : (body, parentId) => addComment(editing, body, parentId)}
+          onDeleteComment={editing === 'new' ? undefined : deleteComment}
         />
       )}
     </div>
@@ -461,6 +472,7 @@ function ItemModal(props: {
   onSave: (draft: Partial<Item> & { title: string }) => void;
   onDelete?: () => void;
   onComment?: (body: string, parentId: string | null) => void;
+  onDeleteComment?: (comment: BoardComment, replyCount: number) => void;
 }) {
   const { item, members, comments, memberById } = props;
   const [title, setTitle] = useState(item?.title ?? '');
@@ -561,11 +573,23 @@ function ItemModal(props: {
             {topLevel.length === 0 && <p className="muted">No comments yet.</p>}
             {topLevel.map((c) => (
               <div key={c.id} className="comment">
-                <div><strong>{authorName(c)}</strong> <span className="muted">{new Date(c.created_at).toLocaleString()}</span></div>
+                <div className="comment-head">
+                  <div><strong>{authorName(c)}</strong> <span className="muted">{new Date(c.created_at).toLocaleString()}</span></div>
+                  {props.onDeleteComment && (
+                    <button type="button" className="comment-delete" aria-label="Delete comment" title="Delete comment"
+                      onClick={() => props.onDeleteComment!(c, replies(c.id).length)}>×</button>
+                  )}
+                </div>
                 <p>{c.body}</p>
                 {replies(c.id).map((r) => (
                   <div key={r.id} className="comment reply">
-                    <div><strong>{authorName(r)}</strong> <span className="muted">{new Date(r.created_at).toLocaleString()}</span></div>
+                    <div className="comment-head">
+                      <div><strong>{authorName(r)}</strong> <span className="muted">{new Date(r.created_at).toLocaleString()}</span></div>
+                      {props.onDeleteComment && (
+                        <button type="button" className="comment-delete" aria-label="Delete answer" title="Delete answer"
+                          onClick={() => props.onDeleteComment!(r, 0)}>×</button>
+                      )}
+                    </div>
                     <p>{r.body}</p>
                   </div>
                 ))}
