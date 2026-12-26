@@ -24,6 +24,16 @@ const MUSE_MEMBER_ID = "66666666-6666-6666-6666-666666666666";
 
 const STATUSES = ["todo", "doing", "question", "waiting", "done"];
 const CATEGORIES = ["project", "fix", "buy", "errand", "chore", "homework"];
+const REPEAT_TYPES = ["none", "daily", "weekly", "monthly"];
+function repeatColumns(body: Record<string, unknown>, fallbackDaily: boolean) {
+  const repeat = oneOf(body.repeat_type, REPEAT_TYPES, fallbackDaily ? "daily" : "none");
+  if (!repeat) return null;
+  const wd = body.repeat_weekday, md = body.repeat_monthday;
+  if (repeat === "weekly" && !(Number.isInteger(wd) && (wd as number) >= 0 && (wd as number) <= 6)) return null;
+  if (repeat === "monthly" && !(Number.isInteger(md) && (md as number) >= 1 && (md as number) <= 31)) return null;
+  return { repeat_type: repeat, repeat_weekday: repeat === "weekly" ? wd : null,
+    repeat_monthday: repeat === "monthly" ? md : null, daily: repeat === "daily" };
+}
 const PRIORITIES = ["low", "medium", "high", "urgent"];
 
 // Single assignees by friendly name -> member id.
@@ -220,7 +230,8 @@ async function actionList(): Promise<Response> {
   const items = await db(
     `items?household_id=eq.${HOUSEHOLD_ID}` +
       `&select=id,title,notes,status,category,priority,assignee_member_id,` +
-      `assignee_group,created_by_member_id,due_date,flagged,daily,streak,` +
+      `assignee_group,created_by_member_id,due_date,flagged,daily,repeat_type,` +
+      `repeat_weekday,repeat_monthday,streak,` +
       `times_done,last_done_date,sort_order,created_at,updated_at` +
       `&order=status.asc,sort_order.asc`,
   );
@@ -263,6 +274,8 @@ async function actionAdd(body: Record<string, unknown>): Promise<Response> {
   if (flagged === null) return fail(400, "flagged must be a boolean");
   const daily = boolOr(body.daily, false);
   if (daily === null) return fail(400, "daily must be a boolean");
+  const repeat = repeatColumns(body, daily);
+  if (!repeat) return fail(400, "repeat_type none/daily/weekly/monthly; weekly needs repeat_weekday 0-6, monthly needs repeat_monthday 1-31");
 
   const row = {
     household_id: HOUSEHOLD_ID,
@@ -275,7 +288,7 @@ async function actionAdd(body: Record<string, unknown>): Promise<Response> {
     created_by_member_id: MUSE_MEMBER_ID,
     due_date: due ?? null,
     flagged,
-    daily,
+    ...repeat,
     sort_order: await nextSortOrder(status),
   };
   const { status: code, data } = await db("items", {
@@ -386,11 +399,16 @@ async function actionUpdate(body: Record<string, unknown>): Promise<Response> {
     if (flagged === null) return fail(400, "flagged must be a boolean");
     patch.flagged = flagged;
   }
+  if (f.repeat_type !== undefined || f.daily !== undefined) {
+    const repeat = repeatColumns(f, f.daily === true);
+    if (!repeat) return fail(400, "repeat_type none/daily/weekly/monthly; weekly needs repeat_weekday 0-6, monthly needs repeat_monthday 1-31");
+    Object.assign(patch, repeat);
+  }
   // Anything else in fields is ignored on purpose (whitelist only).
   if (Object.keys(patch).length === 0) {
     return fail(
       400,
-      "no updatable fields (title/notes/priority/category/due_date/flagged)",
+      "no updatable fields (title/notes/priority/category/due_date/flagged/repeat_type)",
     );
   }
   const { status: code, data } = await db(

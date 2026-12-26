@@ -36,6 +36,9 @@ export interface Item {
   flagged: boolean;
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   daily: boolean;
+  repeat_type?: 'none'|'daily'|'weekly'|'monthly' | null;
+  repeat_weekday?: number | null;
+  repeat_monthday?: number | null;
   streak: number;
   times_done: number;
   last_done_date: string | null;

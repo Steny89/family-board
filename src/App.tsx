@@ -13,6 +13,12 @@ import {
   isDoneToday,
   completionPatch,
   reopenPatch,
+  repeatTypeOf,
+  repeatLabel,
+  isRecurring,
+  occurrenceOnOrAfter,
+  weekdayOf,
+  type RepeatType,
   type ItemStatus,
 } from './lib/daily';
 
@@ -137,6 +143,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [prioritySupported, setPrioritySupported] = useState(false);
   const [assigneeGroupSupported, setAssigneeGroupSupported] = useState(false);
+  const [repeatSupported, setRepeatSupported] = useState(false);
   const [updateBuildId, setUpdateBuildId] = useState<string | null>(null);
   // Mouse: drag after 8px so a plain click still opens the tile.
   // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
@@ -177,6 +184,8 @@ export default function App() {
     // never sent; Mom or Dad still works via the legacy null encoding.
     const groupProbe = await supabase.from('items').select('assignee_group').limit(1);
     setAssigneeGroupSupported(!groupProbe.error);
+    const repeatProbe = await supabase.from('items').select('repeat_type').limit(1);
+    setRepeatSupported(!repeatProbe.error);
     setMembers(m.data as Member[]);
     setItems(i.data as Item[]);
     setComments(c.data as BoardComment[]);
@@ -368,7 +377,7 @@ export default function App() {
   const moveItem = async (item: Item, status: ItemStatus) => {
     if (!supabase || !householdId) return;
     setError(null);
-    if (item.daily && status === 'done') {
+    if (isRecurring(item) && status === 'done') {
       const patch = completionPatch(item, today);
       const { alreadyCounted, ...fields } = patch;
       fail((await supabase.from('items').update(fields).eq('id', item.id)).error);
@@ -378,7 +387,7 @@ export default function App() {
           { onConflict: 'item_id,completed_on' },
         )).error);
       }
-    } else if (item.daily && item.status === 'done' && status !== 'done') {
+    } else if (isRecurring(item) && item.status === 'done' && status !== 'done') {
       const patch = reopenPatch(item, today);
       const { undoCounted, ...fields } = patch;
       fail((await supabase.from('items').update({ ...fields, status }).eq('id', item.id)).error);
@@ -398,6 +407,7 @@ export default function App() {
     const draft = { ...draftIn };
     if (!prioritySupported) delete draft.priority;
     if (!assigneeGroupSupported) delete draft.assignee_group;
+    if (!repeatSupported) { delete draft.repeat_type; delete draft.repeat_weekday; delete draft.repeat_monthday; }
     const friendly = (e: { message: string } | null) => {
       if (!e) return false;
       setError(draft.category === 'homework' && /category|check/i.test(e.message)
@@ -743,10 +753,10 @@ export default function App() {
                         </span>
                       )}
                       {item.due_date && <span className="pill">Due {item.due_date}</span>}
-                      {item.daily && (
+                      {isRecurring(item) && (
                         <span className="pill pill-streak">
-                          🔥 {item.streak} day{item.streak === 1 ? '' : 's'}
-                          {isDoneToday(item, today) ? ' · done today, back tomorrow' : ' · daily'}
+                          🔥 {item.streak} · {repeatLabel(item)}
+                          {isDoneToday(item, today) && item.due_date ? ` · back ${item.due_date}` : ''}
                         </span>
                       )}
                       {count > 0 && <span className="pill">💬 {count}</span>}
@@ -793,6 +803,8 @@ export default function App() {
           onDeleteComment={editing === 'new' ? undefined : deleteComment}
           prioritySupported={prioritySupported}
           assigneeGroupSupported={assigneeGroupSupported}
+          repeatSupported={repeatSupported}
+          today={today}
           postingAs={postingAs}
           onPostingAsChange={setPostingAs}
           effectiveStatus={editing === 'new' ? 'todo' : effectiveStatus(editing, today)}
@@ -924,6 +936,8 @@ function ItemModal(props: {
   onDeleteComment?: (comment: BoardComment) => Promise<string | null>;
   prioritySupported?: boolean;
   assigneeGroupSupported?: boolean;
+  repeatSupported?: boolean;
+  today: string;
   // Posting-as lives in the add-task modal and the comment composer
   // (the header chips are a Show filter now). One shared state,
   // persisted per device; it sets created_by / comment author.
@@ -941,7 +955,9 @@ function ItemModal(props: {
   const [assignee, setAssignee] = useState(assigneeValueOf(item));
   const [category, setCategory] = useState<Item['category']>(item?.category ?? 'errand');
   const [due, setDue] = useState(item?.due_date ?? '');
-  const [daily, setDaily] = useState(item?.daily ?? false);
+  const [repeat, setRepeat] = useState<RepeatType>(item ? repeatTypeOf(item) : 'none');
+  const [repeatWeekday, setRepeatWeekday] = useState(item?.repeat_weekday ?? weekdayOf(props.today));
+  const [repeatMonthday, setRepeatMonthday] = useState(item?.repeat_monthday ?? Number(props.today.slice(8,10)));
   const [flagged, setFlagged] = useState(item?.flagged ?? false);
   const [priority, setPriority] = useState<NonNullable<Item['priority']>>(item?.priority ?? 'medium');
   const [commentBody, setCommentBody] = useState('');
@@ -974,7 +990,9 @@ function ItemModal(props: {
     assignee !== assigneeValueOf(item) ||
     category !== (item?.category ?? 'errand') ||
     due !== (item?.due_date ?? '') ||
-    daily !== (item?.daily ?? false) ||
+    repeat !== (item ? repeatTypeOf(item) : 'none') ||
+    repeatWeekday !== (item?.repeat_weekday ?? weekdayOf(props.today)) ||
+    repeatMonthday !== (item?.repeat_monthday ?? Number(props.today.slice(8,10))) ||
     flagged !== (item?.flagged ?? false) ||
     priority !== (item?.priority ?? 'medium') ||
     commentBody.trim() !== '';
@@ -1078,8 +1096,12 @@ function ItemModal(props: {
     assignee_member_id: assignee.startsWith('member:') ? assignee.slice(7) : null,
     assignee_group: assignee.startsWith('group:')
       ? (assignee.slice(6) as AssigneeGroup) : null,
-    due_date: due || null,
-    daily,
+    due_date: repeat === 'none' ? (due || null)
+      : occurrenceOnOrAfter(due && due >= props.today ? due : props.today, repeat, repeatWeekday, repeatMonthday),
+    daily: repeat === 'daily',
+    repeat_type: repeat,
+    repeat_weekday: repeat === 'weekly' ? repeatWeekday : null,
+    repeat_monthday: repeat === 'monthly' ? repeatMonthday : null,
     flagged,
     priority,
   });
@@ -1174,10 +1196,32 @@ function ItemModal(props: {
             <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
           </label>
           <div className="form-checks">
-            <label className="check">
-              <input type="checkbox" checked={daily} onChange={(e) => setDaily(e.target.checked)} />
-              Daily task (comes back tomorrow)
+            <label>
+              Repeat
+              <select value={repeat} onChange={(e) => setRepeat(e.target.value as RepeatType)}>
+                <option value="none">Doesn't repeat</option>
+                <option value="daily">Daily</option>
+                <option value="weekly" disabled={!props.repeatSupported}>Weekly</option>
+                <option value="monthly" disabled={!props.repeatSupported}>Monthly</option>
+              </select>
+              {!props.repeatSupported && <span className="muted">Weekly/monthly need the recurrence migration in Supabase first</span>}
             </label>
+            {repeat === 'weekly' && (
+              <label>Repeats on
+                <select value={repeatWeekday} onChange={(e) => setRepeatWeekday(Number(e.target.value))}>
+                  {['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((d,i)=>
+                    <option key={d} value={i}>{d}</option>)}
+                </select>
+              </label>
+            )}
+            {repeat === 'monthly' && (
+              <label>Day of month
+                <select value={repeatMonthday} onChange={(e) => setRepeatMonthday(Number(e.target.value))}>
+                  {Array.from({length:31},(_,i)=>i+1).map((d)=>
+                    <option key={d} value={d}>{d}{d>=29?' (clamps to month end)':''}</option>)}
+                </select>
+              </label>
+            )}
             <label className="check">
               <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
               Flagged
