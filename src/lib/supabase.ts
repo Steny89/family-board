@@ -16,6 +16,10 @@ export interface Member {
   is_child: boolean;
 }
 
+export type AssigneeGroup =
+  | 'mom_or_dad' | 'mom_or_sereane' | 'dad_or_sereane'
+  | 'mom_and_dad' | 'mom_and_sereane' | 'dad_and_sereane';
+
 export interface Item {
   id: string;
   household_id: string;
@@ -24,6 +28,9 @@ export interface Item {
   status: 'todo' | 'doing' | 'question' | 'waiting' | 'done';
   category: 'project' | 'fix' | 'buy' | 'errand' | 'chore';
   assignee_member_id: string | null;
+  // Combo assignees (migration-assignee-groups.sql). Null + null member
+  // is the legacy encoding of 'mom_or_dad'.
+  assignee_group?: AssigneeGroup | null;
   created_by_member_id: string | null;
   due_date: string | null;
   flagged: boolean;

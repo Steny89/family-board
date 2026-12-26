@@ -4,7 +4,7 @@ import {
   useDraggable, useDroppable, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
 import type { Session } from '@supabase/supabase-js';
-import { supabase, type Member, type Item, type BoardComment } from './lib/supabase';
+import { supabase, type Member, type Item, type BoardComment, type AssigneeGroup } from './lib/supabase';
 import { isConfigured } from './config';
 import {
   todayInZone,
@@ -30,6 +30,27 @@ const PRIORITIES: { id: NonNullable<Item['priority']>; label: string }[] = [
   { id: 'urgent', label: 'Urgent' },
 ];
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
+
+// Combo assignees. Mom = Kristen, Dad = Jesse; singles keep their names.
+// Encoded in items.assignee_group; legacy null member + null group also
+// means Mom or Dad (how those tasks were stored before combos existed).
+const ASSIGNEE_GROUPS: { id: AssigneeGroup; label: string; kind: 'either' | 'together'; people: [string, string] }[] = [
+  { id: 'mom_or_dad', label: 'Mom or Dad', kind: 'either', people: ['Kristen', 'Jesse'] },
+  { id: 'mom_or_sereane', label: 'Mom or Sereane', kind: 'either', people: ['Kristen', 'Sereane'] },
+  { id: 'dad_or_sereane', label: 'Dad or Sereane', kind: 'either', people: ['Jesse', 'Sereane'] },
+  { id: 'mom_and_dad', label: 'Mom and Dad', kind: 'together', people: ['Kristen', 'Jesse'] },
+  { id: 'mom_and_sereane', label: 'Mom and Sereane', kind: 'together', people: ['Kristen', 'Sereane'] },
+  { id: 'dad_and_sereane', label: 'Dad and Sereane', kind: 'together', people: ['Jesse', 'Sereane'] },
+];
+const FALLBACK_COLORS: Record<string, string> = { Jesse: '#2dd4bf', Kristen: '#f472b6', Sereane: '#a78bfa' };
+const groupOf = (item: Item) =>
+  ASSIGNEE_GROUPS.find((g) => g.id === (item.assignee_group ?? (item.assignee_member_id ? null : 'mom_or_dad'))) ?? null;
+// Select value encoding: 'member:<id>' for one person, 'group:<id>' for a combo.
+const assigneeValueOf = (item: Item | null) =>
+  !item ? 'group:mom_or_dad'
+    : item.assignee_group ? `group:${item.assignee_group}`
+    : item.assignee_member_id ? `member:${item.assignee_member_id}`
+    : 'group:mom_or_dad';
 
 // Full screen: desktop/Android get the Fullscreen API button. iOS/iPadOS
 // Safari has no usable element fullscreen for a web page, so there the
@@ -95,6 +116,7 @@ export default function App() {
   const [dragOver, setDragOver] = useState<ItemStatus | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [prioritySupported, setPrioritySupported] = useState(false);
+  const [assigneeGroupSupported, setAssigneeGroupSupported] = useState(false);
   const [updateBuildId, setUpdateBuildId] = useState<string | null>(null);
   // Mouse: drag after 8px so a plain click still opens the tile.
   // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
@@ -130,6 +152,11 @@ export default function App() {
     // the board keeps working (and never sends the field) before it runs.
     const probe = await supabase.from('items').select('priority').limit(1);
     setPrioritySupported(!probe.error);
+    // Same probe for combo assignees (migration-assignee-groups.sql):
+    // before it runs, combo options stay disabled and the field is
+    // never sent; Mom or Dad still works via the legacy null encoding.
+    const groupProbe = await supabase.from('items').select('assignee_group').limit(1);
+    setAssigneeGroupSupported(!groupProbe.error);
     setMembers(m.data as Member[]);
     setItems(i.data as Item[]);
     setComments(c.data as BoardComment[]);
@@ -315,6 +342,7 @@ export default function App() {
     setError(null);
     const draft = { ...draftIn };
     if (!prioritySupported) delete draft.priority;
+    if (!assigneeGroupSupported) delete draft.assignee_group;
     if (editing && editing !== 'new') {
       const { status: nextStatus, ...fields } = draft;
       fail((await supabase.from('items').update(fields).eq('id', editing.id)).error);
@@ -521,6 +549,10 @@ export default function App() {
               {colItems.length === 0 && <div className="column-empty">Nothing here yet</div>}
               {colItems.map((item) => {
                 const assignee = item.assignee_member_id ? memberById.get(item.assignee_member_id) : null;
+                const group = assignee ? null : groupOf(item);
+                const groupColors = group?.people.map(
+                  (name) => people.find((m) => m.display_name === name)?.color ?? FALLBACK_COLORS[name],
+                );
                 const count = commentCount.get(item.id) ?? 0;
                 return (
                   <DraggableCard key={item.id} item={item} onOpen={() => setEditing(item)}>
@@ -539,12 +571,18 @@ export default function App() {
                           <span className="pill-avatar" style={{ background: assignee.color }} aria-hidden="true">{assignee.display_name[0]}</span>
                           {assignee.display_name}
                         </span>
-                      ) : (
-                        <span className="pill pill-assignee pill-mom-dad">
-                          <span className="pill-avatar pill-avatar-split" aria-hidden="true" />
-                          Mom or Dad
+                      ) : group && groupColors ? (
+                        <span className="pill pill-assignee pill-combo" style={{
+                          background: `linear-gradient(90deg, ${groupColors[0]}57, ${groupColors[1]}57)`,
+                          borderColor: groupColors[0],
+                          boxShadow: `inset 0 0 0 1px ${groupColors[1]}59`,
+                        }}>
+                          <span className="pill-avatar" aria-hidden="true" style={{
+                            background: `linear-gradient(90deg, ${groupColors[0]} 50%, ${groupColors[1]} 50%)`,
+                          }} />
+                          {group.label}
                         </span>
-                      )}
+                      ) : null}
                       {item.category === 'chore' && <span className="pill pill-chore">Chore</span>}
                       {item.priority && item.priority !== 'medium' && (
                         <span className={`pill pill-priority-${item.priority}`}>
@@ -591,6 +629,7 @@ export default function App() {
           onComment={editing === 'new' ? undefined : (body, parentId) => addComment(editing, body, parentId)}
           onDeleteComment={editing === 'new' ? undefined : deleteComment}
           prioritySupported={prioritySupported}
+          assigneeGroupSupported={assigneeGroupSupported}
           postingAs={postingAs}
           onPostingAsChange={setPostingAs}
         />
@@ -716,6 +755,7 @@ function ItemModal(props: {
   onComment?: (body: string, parentId: string | null) => void;
   onDeleteComment?: (comment: BoardComment) => Promise<string | null>;
   prioritySupported?: boolean;
+  assigneeGroupSupported?: boolean;
   // Same state as the header "Posting as" picker — changing it here
   // (or up top) updates both, and the choice persists per device.
   postingAs: string;
@@ -725,7 +765,7 @@ function ItemModal(props: {
   const [title, setTitle] = useState(item?.title ?? '');
   const [notes, setNotes] = useState(item?.notes ?? '');
   const [status, setStatus] = useState<ItemStatus>(item?.status ?? 'todo');
-  const [assignee, setAssignee] = useState(item?.assignee_member_id ?? '');
+  const [assignee, setAssignee] = useState(assigneeValueOf(item));
   const [category, setCategory] = useState<Item['category']>(item?.category ?? 'errand');
   const [due, setDue] = useState(item?.due_date ?? '');
   const [daily, setDaily] = useState(item?.daily ?? false);
@@ -749,7 +789,7 @@ function ItemModal(props: {
     title !== (item?.title ?? '') ||
     notes !== (item?.notes ?? '') ||
     status !== (item?.status ?? 'todo') ||
-    assignee !== (item?.assignee_member_id ?? '') ||
+    assignee !== assigneeValueOf(item) ||
     category !== (item?.category ?? 'errand') ||
     due !== (item?.due_date ?? '') ||
     daily !== (item?.daily ?? false) ||
@@ -976,9 +1016,28 @@ function ItemModal(props: {
           <label>
             For
             <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-              <option value="">Mom or Dad</option>
-              {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+              <optgroup label="One person">
+                {members.map((m) => <option key={m.id} value={`member:${m.id}`}>{m.display_name}</option>)}
+              </optgroup>
+              <optgroup label="Either">
+                {ASSIGNEE_GROUPS.filter((g) => g.kind === 'either').map((g) => (
+                  <option key={g.id} value={`group:${g.id}`}
+                    disabled={!props.assigneeGroupSupported && g.id !== 'mom_or_dad'}>
+                    {g.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Together">
+                {ASSIGNEE_GROUPS.filter((g) => g.kind === 'together').map((g) => (
+                  <option key={g.id} value={`group:${g.id}`} disabled={!props.assigneeGroupSupported}>
+                    {g.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
+            {!props.assigneeGroupSupported && (
+              <span className="muted">Combo options need the assignee-groups migration in Supabase first</span>
+            )}
           </label>
           <label>
             Type
@@ -1090,7 +1149,9 @@ function ItemModal(props: {
                   notes,
                   status,
                   category,
-                  assignee_member_id: assignee || null,
+                  assignee_member_id: assignee.startsWith('member:') ? assignee.slice(7) : null,
+                  assignee_group: assignee.startsWith('group:')
+                    ? (assignee.slice(6) as AssigneeGroup) : null,
                   due_date: due || null,
                   daily,
                   flagged,
