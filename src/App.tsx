@@ -767,7 +767,7 @@ function ItemModal(props: {
         </label>
         <div className="form-grid">
           <label>
-            Column (move task here)
+            Status
             <select value={status} onChange={(e) => setStatus(e.target.value as ItemStatus)}>
               {COLUMNS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
