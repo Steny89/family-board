@@ -46,6 +46,21 @@ const fullscreenSupported = () =>
   (!!document.documentElement.requestFullscreen ||
     !!(document.documentElement as { webkitRequestFullscreen?: unknown }).webkitRequestFullscreen);
 
+// ---- self-update ---------------------------------------------------------
+// No service worker; the stale-shell problem is iOS caching index.html in
+// the home-screen PWA (close/reopen served the old build). The bundled
+// build id is compared against version.json fetched with a cache-busting
+// query; a mismatch means a newer build is live.
+declare const __BUILD_ID__: string;
+const BUNDLED_BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';
+// Reload through a fresh ?v= URL so even a cached index.html is bypassed
+// (GitHub Pages ignores the query and serves the current shell).
+const hardRefresh = () => {
+  const url = new URL(window.location.href);
+  url.searchParams.set('v', Date.now().toString(36));
+  window.location.replace(url.toString());
+};
+
 function useClock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -80,6 +95,7 @@ export default function App() {
   const [dragOver, setDragOver] = useState<ItemStatus | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [prioritySupported, setPrioritySupported] = useState(false);
+  const [updateBuildId, setUpdateBuildId] = useState<string | null>(null);
   // Mouse: drag after 8px so a plain click still opens the tile.
   // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
   // (moving before the hold completes) is never hijacked by a drag.
@@ -158,6 +174,43 @@ export default function App() {
       .subscribe();
     return () => { client.removeChannel(channel); };
   }, [householdId, loadBoard]);
+
+  // Check for a newer build on load, every 5 minutes, and whenever the
+  // app comes back to the foreground (wall tablet waking / reopening).
+  useEffect(() => {
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const res = await fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { buildId?: string };
+        if (!cancelled && data.buildId && data.buildId !== BUNDLED_BUILD_ID) {
+          setUpdateBuildId(data.buildId);
+        }
+      } catch { /* offline / dev server without version.json: stay quiet */ }
+    };
+    check();
+    const t = setInterval(check, 5 * 60 * 1000);
+    const onVisible = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', check);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
+
+  // Newer build + nobody mid-edit: reload once automatically (the wall
+  // tablet should never sit on a stale build). If that reload somehow
+  // still lands on the old shell, don't loop — the banner below takes over.
+  useEffect(() => {
+    if (!updateBuildId || editing) return;
+    if (sessionStorage.getItem('fb-update-tried') === updateBuildId) return;
+    sessionStorage.setItem('fb-update-tried', updateBuildId);
+    hardRefresh();
+  }, [updateBuildId, editing]);
 
   useEffect(() => { if (postingAs) localStorage.setItem('fb-posting-as', postingAs); }, [postingAs]);
   useEffect(() => { localStorage.removeItem('fb-wall'); }, []);
@@ -396,6 +449,14 @@ export default function App() {
             {isFullscreen ? 'Exit full screen' : 'Full screen'}
           </button>
         )}
+        <button
+          type="button"
+          className="ghost-button"
+          title="Reload the board and pick up the latest version"
+          onClick={hardRefresh}
+        >
+          ↻ Refresh
+        </button>
         <button type="button" className="add-button" onClick={() => setEditing('new')}>+ Add task</button>
         <button type="button" className="ghost-button" onClick={() => supabase?.auth.signOut()}>Sign out</button>
       </header>
@@ -413,6 +474,14 @@ export default function App() {
             onClick={() => { localStorage.setItem('fb-ios-hint-dismissed', '1'); setShowIosHint(false); }}
           >
             Got it
+          </button>
+        </div>
+      )}
+      {updateBuildId && (editing || sessionStorage.getItem('fb-update-tried') === updateBuildId) && (
+        <div className="update-banner" role="note">
+          <span>A newer version of the board is available.</span>
+          <button type="button" className="add-button small" onClick={hardRefresh}>
+            Tap to refresh
           </button>
         </div>
       )}
@@ -602,6 +671,9 @@ function Login({ dateLabel, timeLabel }: { dateLabel: string; timeLabel: string 
         {err && <div className="error-banner" role="alert">{err}</div>}
         <button type="submit" className="add-button" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
+        </button>
+        <button type="button" className="ghost-button small" onClick={hardRefresh}>
+          ↻ Refresh to latest version
         </button>
       </form>
     </div>

@@ -76,8 +76,27 @@ function pwaIcons(): Plugin {
   };
 }
 
+// Build identity for update detection. iOS home-screen PWAs cache
+// index.html aggressively and GitHub Pages gives us no cache headers, so
+// the app compares its bundled build id against version.json (fetched
+// cache-busted) and reloads itself when a newer build is live.
+const BUILD_ID = `${process.env.GITHUB_SHA?.slice(0, 8) ?? 'local'}-${Date.now().toString(36)}`;
+function versionFile(): Plugin {
+  return {
+    name: 'version-file',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify({ buildId: BUILD_ID, builtAt: new Date().toISOString() }),
+      });
+    },
+  };
+}
+
 // GitHub Pages serves this repo from /family-board/ — base must match.
 export default defineConfig({
-  plugins: [react(), pwaIcons()],
+  plugins: [react(), pwaIcons(), versionFile()],
   base: '/family-board/',
+  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
 });
