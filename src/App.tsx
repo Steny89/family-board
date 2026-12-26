@@ -555,7 +555,7 @@ export default function App() {
                 );
                 const count = commentCount.get(item.id) ?? 0;
                 return (
-                  <DraggableCard key={item.id} item={item} onOpen={() => setEditing(item)}>
+                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} onOpen={() => setEditing(item)}>
                     <div className="card-title">
                       {item.flagged && <span aria-label="Flagged">⚑ </span>}
                       {item.title}
@@ -645,7 +645,7 @@ function DroppableColumn(props: {
   return (
     <section
       ref={setNodeRef}
-      className={`column${props.isOver ? ' column-dragover' : ''}`}
+      className={`column${props.id === 'done' ? ' column-done' : ''}${props.isOver ? ' column-dragover' : ''}`}
       style={{ '--accent': props.accent } as React.CSSProperties}
       aria-label={props.label}
     >
@@ -654,12 +654,12 @@ function DroppableColumn(props: {
   );
 }
 
-function DraggableCard(props: { item: Item; onOpen: () => void; children: React.ReactNode }) {
+function DraggableCard(props: { item: Item; done?: boolean; onOpen: () => void; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: props.item.id });
   return (
     <article
       ref={setNodeRef}
-      className={`card${isDragging ? ' card-dragging' : ''}`}
+      className={`card${props.done ? ' card-done' : ''}${isDragging ? ' card-dragging' : ''}`}
       title="Drag to another column, or tap to open"
       onClick={props.onOpen}
       {...listeners}

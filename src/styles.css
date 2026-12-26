@@ -230,6 +230,60 @@ input:focus, textarea:focus, select:focus { outline: 2px solid rgba(45,212,191,.
   box-shadow: 0 24px 44px rgba(0,0,0,.55), 0 4px 10px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.16);
 }
 .answer-button { min-height: 38px; padding: 6px 14px; }
+
+/* Done = lights off: column and tiles go dark/desaturated so finished
+   work recedes, but stays readable from across the room. Hover/focus
+   brightens a tile back up a little. */
+.column-done {
+  border-color: rgba(94, 234, 212, 0.14);
+  background: linear-gradient(175deg, rgba(2, 10, 16, 0.92), rgba(3, 14, 20, 0.85));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    inset 0 0 60px rgba(0, 0, 0, 0.45),
+    0 18px 40px rgba(0, 0, 0, 0.34);
+}
+.column-done .column-title { color: #8fa8a2; }
+.column-done .column-dot {
+  filter: saturate(0.35) brightness(0.75);
+  box-shadow: 0 0 5px rgba(74, 222, 128, 0.35);
+}
+.column-done .column-count { background: rgba(255, 255, 255, 0.07); color: #93aca5; }
+.column-done .column-empty {
+  border-color: rgba(157, 216, 208, 0.22); color: #7d948e;
+  background: rgba(255, 255, 255, 0.015);
+}
+.card-done {
+  background: linear-gradient(160deg, rgba(13, 32, 42, 0.96), rgba(8, 22, 30, 0.96));
+  border-color: rgba(120, 160, 152, 0.22);
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  filter: saturate(0.55);
+  padding-right: 34px;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease, filter 160ms ease;
+}
+.card-done::before {
+  background: #3f7d63;
+  box-shadow: 0 0 4px rgba(74, 222, 128, 0.3);
+}
+.card-done::after {
+  content: '✓';
+  position: absolute; top: 10px; right: 11px;
+  width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; color: #86c9a8;
+  background: rgba(74, 222, 128, 0.1);
+  border: 1px solid rgba(74, 222, 128, 0.28);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.18);
+}
+.card-done .card-title { color: #a9bfb9; text-decoration: line-through; text-decoration-color: rgba(134, 201, 168, 0.55); text-decoration-thickness: 2px; }
+.card-done .card-notes { color: #7e968f; }
+.card-done .pill { opacity: 0.72; }
+.card-done:hover, .card-done:focus-visible {
+  filter: saturate(0.9) brightness(1.18);
+  border-color: rgba(160, 238, 226, 0.45);
+}
+.card-done:hover .card-title, .card-done:focus-visible .card-title { color: #d3e4de; }
 /* While a tile is open the board behind it must not scroll. The modal
    contains its own overscroll and jiggles at its limits instead of
    chaining the scroll to the columns/page behind it. */
