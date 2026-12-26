@@ -11,12 +11,12 @@ import {
   type ItemStatus,
 } from './lib/daily';
 
-const COLUMNS: { id: ItemStatus; label: string; accent: string }[] = [
-  { id: 'todo', label: 'To do', accent: '#2dd4bf' },
-  { id: 'doing', label: 'In Progress', accent: '#60a5fa' },
-  { id: 'question', label: 'Questions', accent: '#c084fc' },
-  { id: 'waiting', label: 'Waiting', accent: '#fbbf24' },
-  { id: 'done', label: 'Done', accent: '#4ade80' },
+const COLUMNS: { id: ItemStatus; label: string; short: string; accent: string }[] = [
+  { id: 'todo', label: 'To do', short: 'To do', accent: '#2dd4bf' },
+  { id: 'doing', label: 'In Progress', short: 'Doing', accent: '#60a5fa' },
+  { id: 'question', label: 'Questions', short: 'Ask', accent: '#c084fc' },
+  { id: 'waiting', label: 'Waiting', short: 'Wait', accent: '#fbbf24' },
+  { id: 'done', label: 'Done', short: 'Done', accent: '#4ade80' },
 ];
 const TIMEZONE = 'America/Chicago';
 
@@ -262,6 +262,7 @@ export default function App() {
             <section
               key={col.id}
               className={`column${dragOver === col.id ? ' column-dragover' : ''}`}
+              style={{ '--accent': col.accent } as React.CSSProperties}
               aria-label={col.label}
               onDragOver={(e) => { e.preventDefault(); setDragOver(col.id); }}
               onDragLeave={() => setDragOver(null)}
@@ -277,6 +278,7 @@ export default function App() {
                 {col.label}
                 <span className="column-count">{colItems.length}</span>
               </h2>
+              <div className="column-body">
               {colItems.length === 0 && <div className="column-empty">Nothing here yet</div>}
               {colItems.map((item) => {
                 const assignee = item.assignee_member_id ? memberById.get(item.assignee_member_id) : null;
@@ -310,14 +312,16 @@ export default function App() {
                     <div className="card-actions" onClick={(e) => e.stopPropagation()}>
                       {COLUMNS.filter((c) => c.id !== col.id).map((c) => (
                         <button key={c.id} type="button" className="move-button"
+                          title={`Move to ${c.label}`} aria-label={`Move to ${c.label}`}
                           onClick={() => moveItem(item, c.id)}>
-                          → {c.label}
+                          → {c.short}
                         </button>
                       ))}
                     </div>
                   </article>
                 );
               })}
+              </div>
             </section>
           );
         })}
