@@ -108,6 +108,8 @@ export default function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [comments, setComments] = useState<BoardComment[]>([]);
   const [postingAs, setPostingAs] = useState<string>(() => localStorage.getItem('fb-posting-as') ?? '');
+  // Header "Show:" filter — independent of posting-as. 'all' or a member id.
+  const [showFilter, setShowFilter] = useState<string>(() => localStorage.getItem('fb-show-filter') ?? 'all');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [standalone, setStandalone] = useState(isStandalone);
   const [wallControls, setWallControls] = useState(showWallControls);
@@ -248,6 +250,7 @@ export default function App() {
   }, [updateBuildId, editing]);
 
   useEffect(() => { if (postingAs) localStorage.setItem('fb-posting-as', postingAs); }, [postingAs]);
+  useEffect(() => { localStorage.setItem('fb-show-filter', showFilter); }, [showFilter]);
   useEffect(() => { localStorage.removeItem('fb-wall'); }, []);
 
   // Track fullscreen so the button label flips to Exit.
@@ -330,6 +333,10 @@ export default function App() {
     // Wall-tablet login (or stale posting-as): default to the first person.
     if (people.length && !people.some((m) => m.id === postingAs)) setPostingAs(people[0].id);
   }, [people, postingAs]);
+  useEffect(() => {
+    // Stale filter (member gone): fall back to showing everyone.
+    if (people.length && showFilter !== 'all' && !people.some((m) => m.id === showFilter)) setShowFilter('all');
+  }, [people, showFilter]);
   const commentCount = useMemo(() => {
     const map = new Map<string, number>();
     for (const c of comments) map.set(c.item_id, (map.get(c.item_id) ?? 0) + 1);
@@ -449,9 +456,16 @@ export default function App() {
   if (!authReady) return <div className="shell"><Header dateLabel={dateLabel} timeLabel={timeLabel} /><p className="muted center">Loading…</p></div>;
   if (!session) return <Login dateLabel={dateLabel} timeLabel={timeLabel} />;
 
+  const filterMember = people.find((m) => m.id === showFilter) ?? null;
+  const matchesFilter = (item: Item) => {
+    if (!filterMember) return true;
+    if (item.assignee_member_id) return item.assignee_member_id === filterMember.id;
+    // Combo groups (and legacy null = Mom or Dad) match either person in them.
+    return groupOf(item)?.people.includes(filterMember.display_name) ?? false;
+  };
   const byColumn = (status: ItemStatus) =>
     items
-      .filter((i) => effectiveStatus(i, today) === status)
+      .filter((i) => effectiveStatus(i, today) === status && matchesFilter(i))
       .sort((a, b) =>
         (PRIORITY_RANK[a.priority ?? 'medium'] - PRIORITY_RANK[b.priority ?? 'medium']) ||
         (a.sort_order - b.sort_order));
@@ -470,15 +484,23 @@ export default function App() {
           <span className="clock-date">{dateLabel}</span>
           <span className="clock-time">{timeLabel}</span>
         </div>
-        <div className="posting" role="group" aria-label="Posting as">
-          <span className="posting-label">Posting as</span>
+        <div className="posting" role="group" aria-label="Show tasks for">
+          <span className="posting-label">Show:</span>
+          <button
+            type="button"
+            className={`chip${showFilter === 'all' ? ' chip-active' : ''}`}
+            aria-pressed={showFilter === 'all'}
+            onClick={() => setShowFilter('all')}
+          >
+            All
+          </button>
           {people.map((m) => (
             <button
               key={m.id}
               type="button"
-              className={`chip${postingAs === m.id ? ' chip-active' : ''}`}
-              aria-pressed={postingAs === m.id}
-              onClick={() => setPostingAs(m.id)}
+              className={`chip${showFilter === m.id ? ' chip-active' : ''}`}
+              aria-pressed={showFilter === m.id}
+              onClick={() => setShowFilter(m.id)}
             >
               <span className="avatar" style={{ background: m.color }} aria-hidden="true">{m.display_name[0]}</span>
               {m.display_name}
@@ -583,7 +605,11 @@ export default function App() {
                 <span className="column-count">{colItems.length}</span>
               </h2>
               <div className="column-body">
-              {colItems.length === 0 && <div className="column-empty">Nothing here yet</div>}
+              {colItems.length === 0 && (
+                <div className="column-empty">
+                  {filterMember ? `No tasks for ${filterMember.display_name} here` : 'Nothing here yet'}
+                </div>
+              )}
               {colItems.map((item) => {
                 const assignee = item.assignee_member_id ? memberById.get(item.assignee_member_id) : null;
                 const group = assignee ? null : groupOf(item);
@@ -822,8 +848,9 @@ function ItemModal(props: {
   onDeleteComment?: (comment: BoardComment) => Promise<string | null>;
   prioritySupported?: boolean;
   assigneeGroupSupported?: boolean;
-  // Same state as the header "Posting as" picker — changing it here
-  // (or up top) updates both, and the choice persists per device.
+  // Posting-as lives in the add-task modal and the comment composer
+  // (the header chips are a Show filter now). One shared state,
+  // persisted per device; it sets created_by / comment author.
   postingAs: string;
   onPostingAsChange: (memberId: string) => void;
   // Column the task is actually shown in today (a daily task done
@@ -992,6 +1019,18 @@ function ItemModal(props: {
           Notes
           <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
+        {!item && (
+          <label>
+            Posting as
+            <select
+              value={props.postingAs}
+              onChange={(e) => props.onPostingAsChange(e.target.value)}
+              aria-label="Posting as"
+            >
+              {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+            </select>
+          </label>
+        )}
         <div className="form-grid">
           <label>
             Status
