@@ -652,14 +652,16 @@ export default function App() {
       </DragOverlay>
       </DndContext>
 
-      <footer className="footer">Signed in as {session.user.email} · updates live</footer>
-      <button
-        type="button"
-        className="sign-out-button"
-        onClick={() => supabase?.auth.signOut()}
-      >
-        Sign out
-      </button>
+      <footer className="footer">
+        <span className="footer-signed-in">Signed in as {session.user.email} · updates live</span>
+        <button
+          type="button"
+          className="sign-out-button"
+          onClick={() => supabase?.auth.signOut()}
+        >
+          Sign out
+        </button>
+      </footer>
 
       {editing && (
         <ItemModal
