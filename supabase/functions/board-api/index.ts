@@ -249,7 +249,7 @@ async function actionList(): Promise<Response> {
   const items = await db(
     `items?household_id=eq.${HOUSEHOLD_ID}` +
       `&select=id,title,notes,status,category,priority,assignee_member_id,` +
-      `assignee_group,created_by_member_id,due_date,flagged,daily,repeat_type,` +
+      `assignee_group,created_by_member_id,due_date,show_reminder,flagged,daily,repeat_type,` +
       `repeat_weekday,repeat_weekdays,repeat_monthday,streak,` +
       `times_done,last_done_date,sort_order,created_at,updated_at` +
       `&order=status.asc,sort_order.asc`,
@@ -291,6 +291,8 @@ async function actionAdd(body: Record<string, unknown>): Promise<Response> {
   if (due === false) return fail(400, "due_date must be YYYY-MM-DD or null");
   const flagged = boolOr(body.flagged, false);
   if (flagged === null) return fail(400, "flagged must be a boolean");
+  const showReminder = boolOr(body.show_reminder, true);
+  if (showReminder === null) return fail(400, "show_reminder must be a boolean");
   const daily = boolOr(body.daily, false);
   if (daily === null) return fail(400, "daily must be a boolean");
   const repeat = repeatColumns(body, daily);
@@ -306,6 +308,7 @@ async function actionAdd(body: Record<string, unknown>): Promise<Response> {
     ...assignee,
     created_by_member_id: MUSE_MEMBER_ID,
     due_date: due ?? null,
+    show_reminder: showReminder,
     flagged,
     ...repeat,
     sort_order: await nextSortOrder(status),
@@ -418,6 +421,11 @@ async function actionUpdate(body: Record<string, unknown>): Promise<Response> {
     if (flagged === null) return fail(400, "flagged must be a boolean");
     patch.flagged = flagged;
   }
+  if (f.show_reminder !== undefined) {
+    const showReminder = boolOr(f.show_reminder, true);
+    if (showReminder === null) return fail(400, "show_reminder must be a boolean");
+    patch.show_reminder = showReminder;
+  }
   if (f.repeat_type !== undefined || f.daily !== undefined ||
       f.repeat_weekday !== undefined || f.repeat_weekdays !== undefined ||
       f.repeat_monthday !== undefined) {
@@ -429,7 +437,7 @@ async function actionUpdate(body: Record<string, unknown>): Promise<Response> {
   if (Object.keys(patch).length === 0) {
     return fail(
       400,
-      "no updatable fields (title/notes/priority/category/due_date/flagged/repeat_type)",
+      "no updatable fields (title/notes/priority/category/due_date/show_reminder/flagged/repeat_type)",
     );
   }
   const { status: code, data } = await db(

@@ -475,6 +475,7 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .form-row { display: flex; flex-wrap: wrap; gap: 12px; }
 .form-row label { flex: 1 1 130px; }
 label.check { flex-direction: row; align-items: center; gap: 9px; }
+label.reminder-check { flex-wrap: wrap; }
 label.check input { min-height: 0; width: 20px; height: 20px; }
 .modal-actions { display: flex; align-items: center; gap: 10px; }
 .spacer { flex: 1; }

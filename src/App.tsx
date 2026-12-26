@@ -147,6 +147,7 @@ export default function App() {
   const [assigneeGroupSupported, setAssigneeGroupSupported] = useState(false);
   const [repeatSupported, setRepeatSupported] = useState(false);
   const [repeatWeekdaysSupported, setRepeatWeekdaysSupported] = useState(false);
+  const [showReminderSupported, setShowReminderSupported] = useState(false);
   const [updateBuildId, setUpdateBuildId] = useState<string | null>(null);
   // Mouse: drag after 8px so a plain click still opens the tile.
   // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
@@ -193,6 +194,10 @@ export default function App() {
     // only the first selected day is saved (repeat_weekday fallback).
     const weekdaysProbe = await supabase.from('items').select('repeat_weekdays').limit(1);
     setRepeatWeekdaysSupported(!weekdaysProbe.error);
+    // Show-reminder checkbox (migration-show-reminder.sql): before it
+    // runs the field is never sent and every task reminds (default on).
+    const reminderProbe = await supabase.from('items').select('show_reminder').limit(1);
+    setShowReminderSupported(!reminderProbe.error);
     setMembers(m.data as Member[]);
     setItems(i.data as Item[]);
     setComments(c.data as BoardComment[]);
@@ -416,6 +421,7 @@ export default function App() {
     if (!assigneeGroupSupported) delete draft.assignee_group;
     if (!repeatSupported) { delete draft.repeat_type; delete draft.repeat_weekday; delete draft.repeat_weekdays; delete draft.repeat_monthday; }
     else if (!repeatWeekdaysSupported) delete draft.repeat_weekdays;
+    if (!showReminderSupported) delete draft.show_reminder;
     const friendly = (e: { message: string } | null) => {
       if (!e) return false;
       setError(draft.assignee_group === 'everyone' && /assignee_group|check/i.test(e.message)
@@ -538,6 +544,7 @@ export default function App() {
   const tomorrow = addDays(today, 1);
   const dueSoon = items
     .filter((i) => (i.due_date === today || i.due_date === tomorrow)
+      && i.show_reminder !== false
       && effectiveStatus(i, today) !== 'done')
     .sort((a, b) =>
       (a.due_date === today ? 0 : 1) - (b.due_date === today ? 0 : 1) ||
@@ -814,6 +821,7 @@ export default function App() {
           assigneeGroupSupported={assigneeGroupSupported}
           repeatSupported={repeatSupported}
           repeatWeekdaysSupported={repeatWeekdaysSupported}
+          showReminderSupported={showReminderSupported}
           today={today}
           postingAs={postingAs}
           onPostingAsChange={setPostingAs}
@@ -948,6 +956,7 @@ function ItemModal(props: {
   assigneeGroupSupported?: boolean;
   repeatSupported?: boolean;
   repeatWeekdaysSupported?: boolean;
+  showReminderSupported?: boolean;
   today: string;
   // Posting-as lives in the add-task modal and the comment composer
   // (the header chips are a Show filter now). One shared state,
@@ -966,6 +975,9 @@ function ItemModal(props: {
   const [assignee, setAssignee] = useState(assigneeValueOf(item));
   const [category, setCategory] = useState<Item['category']>(item?.category ?? 'errand');
   const [due, setDue] = useState(item?.due_date ?? '');
+  // Reminder on by default; only an explicit false hides the task
+  // from the due banner (absent column/value = on).
+  const [showReminder, setShowReminder] = useState(item?.show_reminder ?? true);
   const [repeat, setRepeat] = useState<RepeatType>(item ? repeatTypeOf(item) : 'none');
   // Weekly can repeat on several days (Sun/Wed/Fri). Seed from the
   // stored array / legacy single day; new tasks seed today's weekday.
@@ -1019,6 +1031,7 @@ function ItemModal(props: {
     assignee !== assigneeValueOf(item) ||
     category !== (item?.category ?? 'errand') ||
     due !== (item?.due_date ?? '') ||
+    showReminder !== (item?.show_reminder ?? true) ||
     repeat !== (item ? repeatTypeOf(item) : 'none') ||
     repeatWeekdays.join(',') !== initialWeekdays.join(',') ||
     repeatMonthDate !== initialMonthDate ||
@@ -1132,6 +1145,7 @@ function ItemModal(props: {
     repeat_weekday: repeat === 'weekly' ? repeatWeekdays[0] : null,
     repeat_weekdays: repeat === 'weekly' ? repeatWeekdays : null,
     repeat_monthday: repeat === 'monthly' ? repeatMonthday : null,
+    show_reminder: showReminder,
     flagged: item?.flagged ?? false,
     priority,
   });
@@ -1224,6 +1238,16 @@ function ItemModal(props: {
             </label>
           )}
         </div>
+        <label className="check reminder-check">
+          <input type="checkbox" checked={showReminder}
+            disabled={!props.showReminderSupported}
+            onChange={(e) => setShowReminder(e.target.checked)} />
+          Show reminder
+          <span className="muted">(due today/tomorrow banner at the top)</span>
+          {!props.showReminderSupported && (
+            <span className="muted">Needs the show-reminder migration in Supabase first</span>
+          )}
+        </label>
         <div className="repeat-field">
           <div className="repeat-row">
             <label>

@@ -33,6 +33,9 @@ export interface Item {
   assignee_group?: AssigneeGroup | null;
   created_by_member_id: string | null;
   due_date: string | null;
+  // Due-banner reminder (migration-show-reminder.sql). Absent until
+  // that migration runs; treat absent as true (reminder on).
+  show_reminder?: boolean;
   flagged: boolean;
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   daily: boolean;
