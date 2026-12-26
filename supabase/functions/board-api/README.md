@@ -46,7 +46,7 @@ with header `x-board-key: <key>` and a JSON body:
 | action    | body fields |
 |-----------|-------------|
 | `list`    | — returns `{ ok, items, comments }` for the household |
-| `add`     | `title` (required), `notes?`, `status?` (`todo`/`doing`/`question`/`waiting`/`done`, default `todo`), `category?` (`project`/`fix`/`buy`/`errand`/`chore`, default `errand`), `priority?` (`low`/`medium`/`high`/`urgent`, default `medium`), `assignee?` (`jesse`/`kristen`/`sereane`, a group id like `mom_or_dad`/`dad_and_sereane`, or `null` = Mom or Dad), `due_date?` (`YYYY-MM-DD` or `null`), `flagged?`, `daily?` |
+| `add`     | `title` (required), `notes?`, `status?` (`todo`/`doing`/`question`/`waiting`/`done`, default `todo`), `category?` (`project`/`fix`/`buy`/`errand`/`chore`/`homework`, default `errand`), `priority?` (`low`/`medium`/`high`/`urgent`, default `medium`), `assignee?` (`jesse`/`kristen`/`sereane`, a group id like `mom_or_dad`/`dad_and_sereane`, or `null` = Mom or Dad), `due_date?` (`YYYY-MM-DD` or `null`), `flagged?`, `daily?` |
 | `comment` | `item_id`, `body`, `parent_id?` (to answer another comment) |
 | `move`    | `item_id`, `status` — lands at the end of that column |
 | `update`  | `item_id`, `fields` with any of `title`/`notes`/`priority`/`category`/`due_date`/`flagged` (anything else is ignored) |

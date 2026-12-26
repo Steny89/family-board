@@ -26,7 +26,7 @@ export interface Item {
   title: string;
   notes: string;
   status: 'todo' | 'doing' | 'question' | 'waiting' | 'done';
-  category: 'project' | 'fix' | 'buy' | 'errand' | 'chore';
+  category: 'project' | 'fix' | 'buy' | 'errand' | 'chore' | 'homework';
   assignee_member_id: string | null;
   // Combo assignees (migration-assignee-groups.sql). Null + null member
   // is the legacy encoding of 'mom_or_dad'.

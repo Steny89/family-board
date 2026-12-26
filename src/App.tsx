@@ -398,21 +398,28 @@ export default function App() {
     const draft = { ...draftIn };
     if (!prioritySupported) delete draft.priority;
     if (!assigneeGroupSupported) delete draft.assignee_group;
+    const friendly = (e: { message: string } | null) => {
+      if (!e) return false;
+      setError(draft.category === 'homework' && /category|check/i.test(e.message)
+        ? 'Homework type needs the homework migration run in Supabase first (supabase/migration-homework.sql). Your task was not saved yet.'
+        : e.message);
+      return true;
+    };
     if (editing && editing !== 'new') {
       const { status: nextStatus, ...fields } = draft;
-      fail((await supabase.from('items').update(fields).eq('id', editing.id)).error);
+      if (friendly((await supabase.from('items').update(fields).eq('id', editing.id)).error)) return;
       setEditing(null);
       if (nextStatus && nextStatus !== effectiveStatus(editing, today)) {
         await moveItem({ ...editing, ...fields }, nextStatus);
         return;
       }
     } else {
-      fail((await supabase.from('items').insert({
+      if (friendly((await supabase.from('items').insert({
         ...draft,
         household_id: householdId,
         created_by_member_id: postingAs || null,
         sort_order: Date.now() / 1000,
-      })).error);
+      })).error)) return;
     }
     setEditing(null);
     loadBoard(householdId);
@@ -729,6 +736,7 @@ export default function App() {
                         </span>
                       ) : null}
                       {item.category === 'chore' && <span className="pill pill-chore">Chore</span>}
+                      {item.category === 'homework' && <span className="pill pill-homework">📚 Homework</span>}
                       {item.priority && item.priority !== 'medium' && (
                         <span className={`pill pill-priority-${item.priority}`}>
                           {PRIORITIES.find((p) => p.id === item.priority)?.label}
@@ -1158,6 +1166,7 @@ function ItemModal(props: {
               <option value="buy">Buy</option>
               <option value="project">Project</option>
               <option value="chore">Chore</option>
+              <option value="homework">📚 Homework</option>
             </select>
           </label>
           <label>

@@ -23,7 +23,7 @@ const HOUSEHOLD_ID = "11111111-1111-1111-1111-111111111111";
 const MUSE_MEMBER_ID = "66666666-6666-6666-6666-666666666666";
 
 const STATUSES = ["todo", "doing", "question", "waiting", "done"];
-const CATEGORIES = ["project", "fix", "buy", "errand", "chore"];
+const CATEGORIES = ["project", "fix", "buy", "errand", "chore", "homework"];
 const PRIORITIES = ["low", "medium", "high", "urgent"];
 
 // Single assignees by friendly name -> member id.

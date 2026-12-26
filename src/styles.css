@@ -472,6 +472,7 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
 }
 .wake-dot-on { background: #4ade80; box-shadow: 0 0 8px rgba(74,222,128,.9); }
 
+.pill-homework { color: #c4b5fd; border-color: rgba(167,139,250,.55); background: rgba(167,139,250,.14); font-weight: 700; }
 .pill-chore { color: #5eead4; border-color: rgba(45,212,191,.55); background: rgba(45,212,191,.14); font-weight: 700; }
 
 .pill-assignee { font-weight: 800; border: 1.5px solid; display: inline-flex; align-items: center; gap: 6px; }
