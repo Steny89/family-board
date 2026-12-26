@@ -23,6 +23,13 @@ const COLUMNS: { id: ItemStatus; label: string; short: string; accent: string }[
   { id: 'done', label: 'Done', short: 'Done', accent: '#4ade80' },
 ];
 const TIMEZONE = 'America/Chicago';
+const PRIORITIES: { id: NonNullable<Item['priority']>; label: string }[] = [
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+  { id: 'urgent', label: 'Urgent' },
+];
+const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
 
 function useClock() {
   const [now, setNow] = useState(() => new Date());
@@ -49,6 +56,7 @@ export default function App() {
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
   const [dragOver, setDragOver] = useState<ItemStatus | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [prioritySupported, setPrioritySupported] = useState(false);
   // Mouse: drag after 8px so a plain click still opens the tile.
   // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
   // (moving before the hold completes) is never hijacked by a drag.
@@ -79,6 +87,10 @@ export default function App() {
       setError((m.error ?? i.error ?? c.error)!.message);
       return;
     }
+    // Priority column arrives via supabase/migration-priority.sql; probe so
+    // the board keeps working (and never sends the field) before it runs.
+    const probe = await supabase.from('items').select('priority').limit(1);
+    setPrioritySupported(!probe.error);
     setMembers(m.data as Member[]);
     setItems(i.data as Item[]);
     setComments(c.data as BoardComment[]);
@@ -164,9 +176,11 @@ export default function App() {
     loadBoard(householdId);
   };
 
-  const saveItem = async (draft: Partial<Item> & { title: string }) => {
+  const saveItem = async (draftIn: Partial<Item> & { title: string }) => {
     if (!supabase || !householdId) return;
     setError(null);
+    const draft = { ...draftIn };
+    if (!prioritySupported) delete draft.priority;
     if (editing && editing !== 'new') {
       const { status: nextStatus, ...fields } = draft;
       fail((await supabase.from('items').update(fields).eq('id', editing.id)).error);
@@ -207,14 +221,18 @@ export default function App() {
     loadBoard(householdId);
   };
 
-  const deleteComment = async (comment: BoardComment, replyCount: number) => {
-    if (!supabase || !householdId) return;
-    const warning = replyCount > 0
-      ? `Delete this comment and its ${replyCount} ${replyCount === 1 ? 'answer' : 'answers'}?`
-      : 'Delete this comment?';
-    if (!window.confirm(warning)) return;
-    fail((await supabase.from('comments').delete().eq('id', comment.id)).error);
+  // Returns an error message, or null on success. Confirmation is inline in
+  // the modal (window.confirm can be suppressed / missed, and the page-level
+  // error banner renders behind the modal backdrop — both read as "nothing
+  // happened" when Jesse tried the old x button).
+  const deleteComment = async (comment: BoardComment): Promise<string | null> => {
+    if (!supabase || !householdId) return 'Not connected — reload the board and try again.';
+    const { error: e, count } = await supabase
+      .from('comments').delete({ count: 'exact' }).eq('id', comment.id);
+    if (e) return e.message;
+    if (!count) return 'Nothing was deleted — the comment may already be gone. Reload the board.';
     loadBoard(householdId);
+    return null;
   };
 
   // ---- screens ------------------------------------------------------------
@@ -241,7 +259,11 @@ export default function App() {
   if (!session) return <Login dateLabel={dateLabel} timeLabel={timeLabel} />;
 
   const byColumn = (status: ItemStatus) =>
-    items.filter((i) => effectiveStatus(i, today) === status);
+    items
+      .filter((i) => effectiveStatus(i, today) === status)
+      .sort((a, b) =>
+        (PRIORITY_RANK[a.priority ?? 'medium'] - PRIORITY_RANK[b.priority ?? 'medium']) ||
+        (a.sort_order - b.sort_order));
 
   return (
     <div className={`shell${wall ? ' wall' : ''}`}>
@@ -327,6 +349,11 @@ export default function App() {
                       <span className="pill">
                         {assignee ? assignee.display_name : 'Either'}
                       </span>
+                      {item.priority && item.priority !== 'medium' && (
+                        <span className={`pill pill-priority-${item.priority}`}>
+                          {PRIORITIES.find((p) => p.id === item.priority)?.label}
+                        </span>
+                      )}
                       {item.due_date && <span className="pill">Due {item.due_date}</span>}
                       {item.daily && (
                         <span className="pill pill-streak">
@@ -366,6 +393,7 @@ export default function App() {
           onDelete={editing === 'new' ? undefined : () => deleteItem(editing)}
           onComment={editing === 'new' ? undefined : (body, parentId) => addComment(editing, body, parentId)}
           onDeleteComment={editing === 'new' ? undefined : deleteComment}
+          prioritySupported={prioritySupported}
         />
       )}
     </div>
@@ -463,6 +491,18 @@ function Login({ dateLabel, timeLabel }: { dateLabel: string; timeLabel: string 
   );
 }
 
+function TrashIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 6h18" />
+      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <path d="M10 11v6M14 11v6" />
+    </svg>
+  );
+}
+
 function ItemModal(props: {
   item: Item | null;
   members: Member[];
@@ -472,7 +512,8 @@ function ItemModal(props: {
   onSave: (draft: Partial<Item> & { title: string }) => void;
   onDelete?: () => void;
   onComment?: (body: string, parentId: string | null) => void;
-  onDeleteComment?: (comment: BoardComment, replyCount: number) => void;
+  onDeleteComment?: (comment: BoardComment) => Promise<string | null>;
+  prioritySupported?: boolean;
 }) {
   const { item, members, comments, memberById } = props;
   const [title, setTitle] = useState(item?.title ?? '');
@@ -483,11 +524,54 @@ function ItemModal(props: {
   const [due, setDue] = useState(item?.due_date ?? '');
   const [daily, setDaily] = useState(item?.daily ?? false);
   const [flagged, setFlagged] = useState(item?.flagged ?? false);
+  const [priority, setPriority] = useState<NonNullable<Item['priority']>>(item?.priority ?? 'medium');
   const [commentBody, setCommentBody] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
+  const [commentError, setCommentError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const topLevel = comments.filter((c) => !c.parent_id);
-  const replies = (id: string) => comments.filter((c) => c.parent_id === id);
+  const visible = comments.filter((c) => !deletedIds.has(c.id));
+  const topLevel = visible.filter((c) => !c.parent_id);
+  const replies = (id: string) => visible.filter((c) => c.parent_id === id);
+
+  const runDeleteComment = async (c: BoardComment) => {
+    if (!props.onDeleteComment) return;
+    setDeletingId(c.id);
+    setCommentError(null);
+    const err = await props.onDeleteComment(c);
+    setDeletingId(null);
+    setConfirmDeleteId(null);
+    if (err) { setCommentError(`Couldn't delete: ${err}`); return; }
+    // Hide immediately (parent + its answers, matching the DB cascade);
+    // the board reload/realtime then confirms it for every device.
+    setDeletedIds((prev) => new Set([...prev, c.id, ...comments.filter((x) => x.parent_id === c.id).map((x) => x.id)]));
+  };
+
+  const deleteControl = (c: BoardComment, label: string) => {
+    if (!props.onDeleteComment) return null;
+    if (confirmDeleteId === c.id) {
+      const n = replies(c.id).length;
+      return (
+        <span className="comment-delete-confirm">
+          <span>{n > 0 ? `Delete + ${n} ${n === 1 ? 'answer' : 'answers'}?` : 'Delete?'}</span>
+          <button type="button" className="danger-button small" disabled={deletingId === c.id}
+            onClick={(e) => { e.stopPropagation(); runDeleteComment(c); }}>
+            {deletingId === c.id ? 'Deleting…' : 'Yes, delete'}
+          </button>
+          <button type="button" className="ghost-button small"
+            onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); }}>Cancel</button>
+        </span>
+      );
+    }
+    return (
+      <button type="button" className="comment-delete" aria-label={label} title={label}
+        onClick={(e) => { e.stopPropagation(); setCommentError(null); setConfirmDeleteId(c.id); }}>
+        <TrashIcon />
+      </button>
+    );
+  };
   const authorName = (c: BoardComment) =>
     c.author_member_id ? memberById.get(c.author_member_id)?.display_name ?? 'Someone' : 'Someone';
 
@@ -531,6 +615,14 @@ function ItemModal(props: {
             Due
             <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
           </label>
+          <label>
+            Priority
+            <select value={priority} disabled={!props.prioritySupported}
+              onChange={(e) => setPriority(e.target.value as NonNullable<Item['priority']>)}>
+              {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+            {!props.prioritySupported && <span className="muted">Needs the priority migration in Supabase first</span>}
+          </label>
         </div>
         <div className="form-row">
           <label className="check">
@@ -561,6 +653,7 @@ function ItemModal(props: {
               due_date: due || null,
               daily,
               flagged,
+              priority,
             })}
           >
             Save
@@ -570,25 +663,20 @@ function ItemModal(props: {
         {item && props.onComment && (
           <div className="comments">
             <h3>Comments</h3>
+            {commentError && <div className="error-banner" role="alert">{commentError}</div>}
             {topLevel.length === 0 && <p className="muted">No comments yet.</p>}
             {topLevel.map((c) => (
               <div key={c.id} className="comment">
                 <div className="comment-head">
                   <div><strong>{authorName(c)}</strong> <span className="muted">{new Date(c.created_at).toLocaleString()}</span></div>
-                  {props.onDeleteComment && (
-                    <button type="button" className="comment-delete" aria-label="Delete comment" title="Delete comment"
-                      onClick={() => props.onDeleteComment!(c, replies(c.id).length)}>×</button>
-                  )}
+                  {deleteControl(c, 'Delete comment')}
                 </div>
                 <p>{c.body}</p>
                 {replies(c.id).map((r) => (
                   <div key={r.id} className="comment reply">
                     <div className="comment-head">
                       <div><strong>{authorName(r)}</strong> <span className="muted">{new Date(r.created_at).toLocaleString()}</span></div>
-                      {props.onDeleteComment && (
-                        <button type="button" className="comment-delete" aria-label="Delete answer" title="Delete answer"
-                          onClick={() => props.onDeleteComment!(r, 0)}>×</button>
-                      )}
+                      {deleteControl(r, 'Delete answer')}
                     </div>
                     <p>{r.body}</p>
                   </div>

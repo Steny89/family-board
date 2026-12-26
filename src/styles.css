@@ -263,6 +263,16 @@ label.check input { min-height: 0; width: 20px; height: 20px; }
 .comment-delete {
   flex: 0 0 auto; width: 32px; height: 32px; border-radius: 999px;
   border: 1px solid var(--border); background: rgba(248,113,113,.08);
-  color: #fca5a5; font-size: 20px; line-height: 1; cursor: pointer;
+  color: #fca5a5; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
 }
 .comment-delete:hover { background: rgba(248,113,113,.22); color: #fecaca; }
+.comment-delete-confirm {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  color: #fecaca; font-size: 14px;
+}
+.danger-button.small, .ghost-button.small { min-height: 34px; padding: 6px 12px; font-size: 14px; }
+
+.pill-priority-low { color: #94a3b8; border-color: rgba(148,163,184,.35); }
+.pill-priority-high { color: #fdba74; border-color: rgba(249,115,22,.55); background: rgba(249,115,22,.14); font-weight: 700; }
+.pill-priority-urgent { color: #fecaca; border-color: rgba(239,68,68,.7); background: rgba(239,68,68,.22); font-weight: 800; }

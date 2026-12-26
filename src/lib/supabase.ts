@@ -27,6 +27,7 @@ export interface Item {
   created_by_member_id: string | null;
   due_date: string | null;
   flagged: boolean;
+  priority?: 'low' | 'medium' | 'high' | 'urgent';
   daily: boolean;
   streak: number;
   times_done: number;
