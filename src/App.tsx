@@ -1,14 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { supabase, type Member, type Item, type BoardComment } from './lib/supabase';
+import { isConfigured } from './config';
+import {
+  todayInZone,
+  effectiveStatus,
+  isDoneToday,
+  completionPatch,
+  reopenPatch,
+  type ItemStatus,
+} from './lib/daily';
 
-const COLUMNS = [
+const COLUMNS: { id: ItemStatus; label: string; accent: string }[] = [
   { id: 'todo', label: 'To do', accent: '#2dd4bf' },
-  { id: 'in_progress', label: 'In Progress', accent: '#60a5fa' },
-  { id: 'questions', label: 'Questions', accent: '#c084fc' },
+  { id: 'doing', label: 'In Progress', accent: '#60a5fa' },
+  { id: 'question', label: 'Questions', accent: '#c084fc' },
   { id: 'waiting', label: 'Waiting', accent: '#fbbf24' },
   { id: 'done', label: 'Done', accent: '#4ade80' },
-] as const;
-
-const PEOPLE = ['Jesse', 'Kristen', 'Sereane'] as const;
+];
+const TIMEZONE = 'America/Chicago';
 
 function useClock() {
   const [now, setNow] = useState(() => new Date());
@@ -21,22 +31,193 @@ function useClock() {
 
 export default function App() {
   const now = useClock();
-  const [postingAs, setPostingAs] = useState<(typeof PEOPLE)[number]>('Jesse');
+  const today = todayInZone(TIMEZONE, now);
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [householdId, setHouseholdId] = useState<string | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [comments, setComments] = useState<BoardComment[]>([]);
+  const [postingAs, setPostingAs] = useState<string>(() => localStorage.getItem('fb-posting-as') ?? '');
+  const [wall, setWall] = useState(() => localStorage.getItem('fb-wall') === '1');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [editing, setEditing] = useState<Item | 'new' | null>(null);
+  const [dragOver, setDragOver] = useState<ItemStatus | null>(null);
+  const dragId = useRef<string | null>(null);
 
-  const dateLabel = now.toLocaleDateString('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'America/Chicago',
-  });
-  const timeLabel = now.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'America/Chicago',
-  });
+  // ---- auth -------------------------------------------------------------
+  useEffect(() => {
+    if (!supabase) { setAuthReady(true); return; }
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthReady(true);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  const loadBoard = useCallback(async (hid: string) => {
+    if (!supabase) return;
+    const [m, i, c] = await Promise.all([
+      supabase.from('members').select('*').eq('household_id', hid).order('created_at'),
+      supabase.from('items').select('*').eq('household_id', hid).order('sort_order'),
+      supabase.from('comments').select('*').eq('household_id', hid).order('created_at'),
+    ]);
+    if (m.error || i.error || c.error) {
+      setError((m.error ?? i.error ?? c.error)!.message);
+      return;
+    }
+    setMembers(m.data as Member[]);
+    setItems(i.data as Item[]);
+    setComments(c.data as BoardComment[]);
+  }, []);
+
+  // Find this login's household, then load + subscribe.
+  useEffect(() => {
+    if (!supabase || !session) { setHouseholdId(null); return; }
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      const { data, error: e } = await supabase
+        .from('household_members')
+        .select('household_id, member_id')
+        .eq('user_id', session.user.id)
+        .limit(1)
+        .maybeSingle();
+      if (cancelled) return;
+      if (e) { setError(e.message); setLoading(false); return; }
+      if (!data) {
+        setError('This login is not linked to a household yet. Run the CLAIM block in supabase/schema.sql.');
+        setLoading(false);
+        return;
+      }
+      setHouseholdId(data.household_id);
+      if (!localStorage.getItem('fb-posting-as')) setPostingAs(data.member_id);
+      await loadBoard(data.household_id);
+      if (!cancelled) setLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [session, loadBoard]);
+
+  useEffect(() => {
+    if (!supabase || !householdId) return;
+    const client = supabase;
+    const channel = client
+      .channel(`board-${householdId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'items', filter: `household_id=eq.${householdId}` },
+        () => loadBoard(householdId))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'comments', filter: `household_id=eq.${householdId}` },
+        () => loadBoard(householdId))
+      .subscribe();
+    return () => { client.removeChannel(channel); };
+  }, [householdId, loadBoard]);
+
+  useEffect(() => { if (postingAs) localStorage.setItem('fb-posting-as', postingAs); }, [postingAs]);
+  useEffect(() => { localStorage.setItem('fb-wall', wall ? '1' : '0'); }, [wall]);
+
+  const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
+  const commentCount = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of comments) map.set(c.item_id, (map.get(c.item_id) ?? 0) + 1);
+    return map;
+  }, [comments]);
+
+  // ---- mutations ----------------------------------------------------------
+  const fail = (e: { message: string } | null) => { if (e) setError(e.message); };
+
+  const moveItem = async (item: Item, status: ItemStatus) => {
+    if (!supabase || !householdId) return;
+    setError(null);
+    if (item.daily && status === 'done') {
+      const patch = completionPatch(item, today);
+      const { alreadyCounted, ...fields } = patch;
+      fail((await supabase.from('items').update(fields).eq('id', item.id)).error);
+      if (!alreadyCounted) {
+        fail((await supabase.from('completions').upsert(
+          { item_id: item.id, household_id: householdId, member_id: postingAs || null, completed_on: today },
+          { onConflict: 'item_id,completed_on' },
+        )).error);
+      }
+    } else if (item.daily && item.status === 'done' && status !== 'done') {
+      const patch = reopenPatch(item, today);
+      const { undoCounted, ...fields } = patch;
+      fail((await supabase.from('items').update({ ...fields, status }).eq('id', item.id)).error);
+      if (undoCounted) {
+        fail((await supabase.from('completions').delete()
+          .eq('item_id', item.id).eq('completed_on', today)).error);
+      }
+    } else {
+      fail((await supabase.from('items').update({ status }).eq('id', item.id)).error);
+    }
+    loadBoard(householdId);
+  };
+
+  const saveItem = async (draft: Partial<Item> & { title: string }) => {
+    if (!supabase || !householdId) return;
+    setError(null);
+    if (editing && editing !== 'new') {
+      fail((await supabase.from('items').update(draft).eq('id', editing.id)).error);
+    } else {
+      fail((await supabase.from('items').insert({
+        ...draft,
+        household_id: householdId,
+        created_by_member_id: postingAs || null,
+        sort_order: Date.now() / 1000,
+      })).error);
+    }
+    setEditing(null);
+    loadBoard(householdId);
+  };
+
+  const deleteItem = async (item: Item) => {
+    if (!supabase || !householdId) return;
+    if (!window.confirm(`Delete "${item.title}"?`)) return;
+    fail((await supabase.from('items').delete().eq('id', item.id)).error);
+    setEditing(null);
+    loadBoard(householdId);
+  };
+
+  const addComment = async (item: Item, body: string, parentId: string | null) => {
+    if (!supabase || !householdId || !body.trim()) return;
+    fail((await supabase.from('comments').insert({
+      item_id: item.id,
+      household_id: householdId,
+      author_member_id: postingAs || null,
+      parent_id: parentId,
+      body: body.trim(),
+    })).error);
+    loadBoard(householdId);
+  };
+
+  // ---- screens ------------------------------------------------------------
+  const dateLabel = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: TIMEZONE });
+  const timeLabel = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TIMEZONE });
+
+  if (!isConfigured) {
+    return (
+      <div className="shell">
+        <Header dateLabel={dateLabel} timeLabel={timeLabel} />
+        <div className="center-card">
+          <h2>One setup step left</h2>
+          <p>
+            Paste the Supabase <strong>anon public</strong> key into <code>src/config.ts</code>{' '}
+            (dashboard → Project Settings → API). It's public by design — Row Level
+            Security is the lock. Then the login screen appears here.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authReady) return <div className="shell"><Header dateLabel={dateLabel} timeLabel={timeLabel} /><p className="muted center">Loading…</p></div>;
+  if (!session) return <Login dateLabel={dateLabel} timeLabel={timeLabel} />;
+
+  const byColumn = (status: ItemStatus) =>
+    items.filter((i) => effectiveStatus(i, today) === status);
 
   return (
-    <div className="shell">
+    <div className={`shell${wall ? ' wall' : ''}`}>
       <header className="header">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">⌂</div>
@@ -51,38 +232,317 @@ export default function App() {
         </div>
         <div className="posting" role="group" aria-label="Posting as">
           <span className="posting-label">Posting as</span>
-          {PEOPLE.map((person) => (
+          {members.map((m) => (
             <button
-              key={person}
+              key={m.id}
               type="button"
-              className={`chip${postingAs === person ? ' chip-active' : ''}`}
-              aria-pressed={postingAs === person}
-              onClick={() => setPostingAs(person)}
+              className={`chip${postingAs === m.id ? ' chip-active' : ''}`}
+              aria-pressed={postingAs === m.id}
+              onClick={() => setPostingAs(m.id)}
             >
-              <span className="avatar" aria-hidden="true">{person[0]}</span>
-              {person}
+              <span className="avatar" style={{ background: m.color }} aria-hidden="true">{m.display_name[0]}</span>
+              {m.display_name}
             </button>
           ))}
         </div>
-        <button type="button" className="add-button">+ Add task</button>
+        <button type="button" className="ghost-button" onClick={() => setWall(!wall)}>
+          {wall ? 'Normal view' : 'Wall view'}
+        </button>
+        <button type="button" className="add-button" onClick={() => setEditing('new')}>+ Add task</button>
+        <button type="button" className="ghost-button" onClick={() => supabase?.auth.signOut()}>Sign out</button>
       </header>
 
+      {error && <div className="error-banner" role="alert">{error}</div>}
+      {loading && <p className="muted center">Loading the board…</p>}
+
       <main className="board">
-        {COLUMNS.map((col) => (
-          <section key={col.id} className="column" aria-label={col.label}>
-            <h2 className="column-title">
-              <span className="column-dot" style={{ background: col.accent }} />
-              {col.label}
-              <span className="column-count">0</span>
-            </h2>
-            <div className="column-empty">Nothing here yet</div>
-          </section>
-        ))}
+        {COLUMNS.map((col) => {
+          const colItems = byColumn(col.id);
+          return (
+            <section
+              key={col.id}
+              className={`column${dragOver === col.id ? ' column-dragover' : ''}`}
+              aria-label={col.label}
+              onDragOver={(e) => { e.preventDefault(); setDragOver(col.id); }}
+              onDragLeave={() => setDragOver(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(null);
+                const item = items.find((i) => i.id === dragId.current);
+                if (item && effectiveStatus(item, today) !== col.id) moveItem(item, col.id);
+              }}
+            >
+              <h2 className="column-title">
+                <span className="column-dot" style={{ background: col.accent }} />
+                {col.label}
+                <span className="column-count">{colItems.length}</span>
+              </h2>
+              {colItems.length === 0 && <div className="column-empty">Nothing here yet</div>}
+              {colItems.map((item) => {
+                const assignee = item.assignee_member_id ? memberById.get(item.assignee_member_id) : null;
+                const count = commentCount.get(item.id) ?? 0;
+                return (
+                  <article
+                    key={item.id}
+                    className="card"
+                    draggable
+                    onDragStart={() => { dragId.current = item.id; }}
+                    onClick={() => setEditing(item)}
+                  >
+                    <div className="card-title">
+                      {item.flagged && <span aria-label="Flagged">⚑ </span>}
+                      {item.title}
+                    </div>
+                    {item.notes && <p className="card-notes">{item.notes}</p>}
+                    <div className="card-meta">
+                      <span className="pill">
+                        {assignee ? assignee.display_name : 'Either'}
+                      </span>
+                      {item.due_date && <span className="pill">Due {item.due_date}</span>}
+                      {item.daily && (
+                        <span className="pill pill-streak">
+                          🔥 {item.streak} day{item.streak === 1 ? '' : 's'}
+                          {isDoneToday(item, today) ? ' · done today, back tomorrow' : ' · daily'}
+                        </span>
+                      )}
+                      {count > 0 && <span className="pill">💬 {count}</span>}
+                    </div>
+                    <div className="card-actions" onClick={(e) => e.stopPropagation()}>
+                      {COLUMNS.filter((c) => c.id !== col.id).map((c) => (
+                        <button key={c.id} type="button" className="move-button"
+                          onClick={() => moveItem(item, c.id)}>
+                          → {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+          );
+        })}
       </main>
 
-      <footer className="footer">
-        Phase 0 shell — login and live data land in Phases 1–2.
-      </footer>
+      <footer className="footer">Signed in as {session.user.email} · updates live</footer>
+
+      {editing && (
+        <ItemModal
+          item={editing === 'new' ? null : editing}
+          members={members}
+          comments={editing === 'new' ? [] : comments.filter((c) => c.item_id === editing.id)}
+          memberById={memberById}
+          onClose={() => setEditing(null)}
+          onSave={saveItem}
+          onDelete={editing === 'new' ? undefined : () => deleteItem(editing)}
+          onComment={editing === 'new' ? undefined : (body, parentId) => addComment(editing, body, parentId)}
+        />
+      )}
+    </div>
+  );
+}
+
+function Header({ dateLabel, timeLabel }: { dateLabel: string; timeLabel: string }) {
+  return (
+    <header className="header">
+      <div className="brand">
+        <div className="brand-mark" aria-hidden="true">⌂</div>
+        <div>
+          <h1>Family Board</h1>
+          <p>Everyone on the same page</p>
+        </div>
+      </div>
+      <div className="clock">
+        <span className="clock-date">{dateLabel}</span>
+        <span className="clock-time">{timeLabel}</span>
+      </div>
+    </header>
+  );
+}
+
+function Login({ dateLabel, timeLabel }: { dateLabel: string; timeLabel: string }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+    setBusy(true);
+    setErr(null);
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) setErr(error.message);
+    setBusy(false);
+  };
+
+  return (
+    <div className="shell">
+      <Header dateLabel={dateLabel} timeLabel={timeLabel} />
+      <form className="center-card" onSubmit={submit}>
+        <h2>Welcome home</h2>
+        <p className="muted">Sign in to see the family board.</p>
+        <label>
+          Email
+          <input type="email" autoComplete="email" required value={email}
+            onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label>
+          Password
+          <input type="password" autoComplete="current-password" required value={password}
+            onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {err && <div className="error-banner" role="alert">{err}</div>}
+        <button type="submit" className="add-button" disabled={busy}>
+          {busy ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function ItemModal(props: {
+  item: Item | null;
+  members: Member[];
+  comments: BoardComment[];
+  memberById: Map<string, Member>;
+  onClose: () => void;
+  onSave: (draft: Partial<Item> & { title: string }) => void;
+  onDelete?: () => void;
+  onComment?: (body: string, parentId: string | null) => void;
+}) {
+  const { item, members, comments, memberById } = props;
+  const [title, setTitle] = useState(item?.title ?? '');
+  const [notes, setNotes] = useState(item?.notes ?? '');
+  const [status, setStatus] = useState<ItemStatus>(item?.status ?? 'todo');
+  const [assignee, setAssignee] = useState(item?.assignee_member_id ?? '');
+  const [category, setCategory] = useState<Item['category']>(item?.category ?? 'errand');
+  const [due, setDue] = useState(item?.due_date ?? '');
+  const [daily, setDaily] = useState(item?.daily ?? false);
+  const [flagged, setFlagged] = useState(item?.flagged ?? false);
+  const [commentBody, setCommentBody] = useState('');
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+
+  const topLevel = comments.filter((c) => !c.parent_id);
+  const replies = (id: string) => comments.filter((c) => c.parent_id === id);
+  const authorName = (c: BoardComment) =>
+    c.author_member_id ? memberById.get(c.author_member_id)?.display_name ?? 'Someone' : 'Someone';
+
+  return (
+    <div className="modal-backdrop" onClick={props.onClose}>
+      <div className="modal" role="dialog" aria-label={item ? 'Edit task' : 'Add task'}
+        onClick={(e) => e.stopPropagation()}>
+        <h2>{item ? 'Task' : 'Add task'}</h2>
+        <label>
+          Title
+          <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+        </label>
+        <label>
+          Notes
+          <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
+        <div className="form-row">
+          <label>
+            Column
+            <select value={status} onChange={(e) => setStatus(e.target.value as ItemStatus)}>
+              {COLUMNS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+          </label>
+          <label>
+            For
+            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+              <option value="">Either</option>
+              {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+            </select>
+          </label>
+          <label>
+            Type
+            <select value={category} onChange={(e) => setCategory(e.target.value as Item['category'])}>
+              <option value="errand">Errand</option>
+              <option value="fix">Fix</option>
+              <option value="buy">Buy</option>
+              <option value="project">Project</option>
+            </select>
+          </label>
+          <label>
+            Due
+            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          </label>
+        </div>
+        <div className="form-row">
+          <label className="check">
+            <input type="checkbox" checked={daily} onChange={(e) => setDaily(e.target.checked)} />
+            Daily task (comes back tomorrow)
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
+            Flagged
+          </label>
+        </div>
+        <div className="modal-actions">
+          {props.onDelete && (
+            <button type="button" className="danger-button" onClick={props.onDelete}>Delete</button>
+          )}
+          <span className="spacer" />
+          <button type="button" className="ghost-button" onClick={props.onClose}>Cancel</button>
+          <button
+            type="button"
+            className="add-button"
+            disabled={!title.trim()}
+            onClick={() => props.onSave({
+              title: title.trim(),
+              notes,
+              status,
+              category,
+              assignee_member_id: assignee || null,
+              due_date: due || null,
+              daily,
+              flagged,
+            })}
+          >
+            Save
+          </button>
+        </div>
+
+        {item && props.onComment && (
+          <div className="comments">
+            <h3>Comments</h3>
+            {topLevel.length === 0 && <p className="muted">No comments yet.</p>}
+            {topLevel.map((c) => (
+              <div key={c.id} className="comment">
+                <div><strong>{authorName(c)}</strong> <span className="muted">{new Date(c.created_at).toLocaleString()}</span></div>
+                <p>{c.body}</p>
+                {replies(c.id).map((r) => (
+                  <div key={r.id} className="comment reply">
+                    <div><strong>{authorName(r)}</strong> <span className="muted">{new Date(r.created_at).toLocaleString()}</span></div>
+                    <p>{r.body}</p>
+                  </div>
+                ))}
+                <button type="button" className="move-button" onClick={() => setReplyTo(c.id)}>Answer</button>
+              </div>
+            ))}
+            <label>
+              {replyTo ? 'Your answer' : 'Add a comment'}
+              <textarea rows={2} value={commentBody} onChange={(e) => setCommentBody(e.target.value)} />
+            </label>
+            <div className="modal-actions">
+              {replyTo && (
+                <button type="button" className="ghost-button" onClick={() => setReplyTo(null)}>
+                  Cancel answer
+                </button>
+              )}
+              <span className="spacer" />
+              <button
+                type="button"
+                className="add-button"
+                disabled={!commentBody.trim()}
+                onClick={() => { props.onComment!(commentBody, replyTo); setCommentBody(''); setReplyTo(null); }}
+              >
+                Post
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

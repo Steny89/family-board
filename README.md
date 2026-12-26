@@ -48,10 +48,12 @@ npm run dev
 
 ## Build phases
 
-0. **Setup + shell** ← current: repo, deploy pipeline, dark UI shell
-1. Schema + RLS (Jesse writes the SQL)
-2. Auth + read-only board
-3. Writes: quick-add, drag-drop, comments, posting-as
-4. Daily tasks + streaks
-5. Realtime + PWA + wake-lock
-6. Migrate items from the Muse space, cut over
+0. **Setup + shell** ✅ repo, deploy pipeline, dark UI shell
+1. **Schema + RLS** ✅ `supabase/schema.sql`, proven strangers see nothing
+2. **Auth + board** ✅ login, live items/comments, add/edit/delete/move, comments+answers, posting-as, daily streaks, realtime, wall view
+3. PWA polish + wake-lock
+4. Migrate items from the Muse space, cut over
+
+## Remaining setup: anon key
+
+Paste the Supabase **anon public** key into `src/config.ts` (dashboard → Project Settings → API). Public by design; RLS is the lock. Until then the site shows a setup screen.
