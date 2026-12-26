@@ -957,7 +957,15 @@ function ItemModal(props: {
   const [due, setDue] = useState(item?.due_date ?? '');
   const [repeat, setRepeat] = useState<RepeatType>(item ? repeatTypeOf(item) : 'none');
   const [repeatWeekday, setRepeatWeekday] = useState(item?.repeat_weekday ?? weekdayOf(props.today));
-  const [repeatMonthday, setRepeatMonthday] = useState(item?.repeat_monthday ?? Number(props.today.slice(8,10)));
+  // Monthly is picked as a calendar date (mm/dd/yyyy in the picker);
+  // only its day-of-month is stored (repeat_monthday). The picked date
+  // doubles as the first due date, so picking 01/15/2027 means due
+  // then, repeating on day 15 every month after.
+  const initialMonthDate = item?.due_date
+    ?? occurrenceOnOrAfter(props.today, 'monthly', null,
+      item?.repeat_monthday ?? Number(props.today.slice(8, 10)));
+  const [repeatMonthDate, setRepeatMonthDate] = useState(initialMonthDate);
+  const repeatMonthday = Number(repeatMonthDate.slice(8, 10)) || 1;
   const [flagged, setFlagged] = useState(item?.flagged ?? false);
   const [priority, setPriority] = useState<NonNullable<Item['priority']>>(item?.priority ?? 'medium');
   const [commentBody, setCommentBody] = useState('');
@@ -992,7 +1000,7 @@ function ItemModal(props: {
     due !== (item?.due_date ?? '') ||
     repeat !== (item ? repeatTypeOf(item) : 'none') ||
     repeatWeekday !== (item?.repeat_weekday ?? weekdayOf(props.today)) ||
-    repeatMonthday !== (item?.repeat_monthday ?? Number(props.today.slice(8,10))) ||
+    repeatMonthDate !== initialMonthDate ||
     flagged !== (item?.flagged ?? false) ||
     priority !== (item?.priority ?? 'medium') ||
     commentBody.trim() !== '';
@@ -1195,48 +1203,62 @@ function ItemModal(props: {
           )}
         </div>
         <div className="repeat-field">
-          <span className="field-label" id="repeat-label">Repeat</span>
-          <div className="segmented" role="group" aria-labelledby="repeat-label">
-            {([
-              ['none', 'Once'],
-              ['daily', 'Daily'],
-              ['weekly', 'Weekly'],
-              ['monthly', 'Monthly'],
-            ] as [RepeatType, string][]).map(([value, label]) => (
-              <button key={value} type="button" aria-pressed={repeat === value}
-                disabled={(value === 'weekly' || value === 'monthly') && !props.repeatSupported}
-                onClick={() => setRepeat(value)}>
-                {label}
-              </button>
-            ))}
+          <div className="repeat-row">
+            <label>
+              Repeat
+              <select value={repeat} aria-label="Repeat"
+                onChange={(e) => {
+                  const next = e.target.value as RepeatType;
+                  setRepeat(next);
+                  if (next === 'monthly') {
+                    // Seed the calendar picker from Due (or today) and
+                    // keep Due in sync with the picked date.
+                    const seed = due || repeatMonthDate || props.today;
+                    setRepeatMonthDate(seed);
+                    setDue(seed);
+                  }
+                }}>
+                <option value="none">No</option>
+                <option value="daily">Daily</option>
+                <option value="weekly" disabled={!props.repeatSupported}>Weekly</option>
+                <option value="monthly" disabled={!props.repeatSupported}>Monthly</option>
+              </select>
+            </label>
+            {repeat === 'weekly' && (
+              <label>
+                Repeats on
+                <select value={repeatWeekday} aria-label="Repeats on"
+                  onChange={(e) => setRepeatWeekday(Number(e.target.value))}>
+                  {['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
+                    .map((d, i) => <option key={d} value={i}>{d}</option>)}
+                </select>
+              </label>
+            )}
+            {repeat === 'monthly' && (
+              <label>
+                Repeat date
+                <input type="date" value={repeatMonthDate} aria-label="Repeat date"
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setRepeatMonthDate(e.target.value);
+                    setDue(e.target.value);
+                  }} />
+              </label>
+            )}
+            <label className="check flagged-check">
+              <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
+              Flagged
+            </label>
           </div>
+          {repeat === 'monthly' && (
+            <span className="muted">
+              Repeats monthly on day {repeatMonthday}
+              {repeatMonthday >= 29 ? ' (clamps to month end in shorter months)' : ''}
+            </span>
+          )}
           {!props.repeatSupported && (
             <span className="muted">Weekly/monthly need the recurrence migration in Supabase first</span>
           )}
-          {repeat === 'weekly' && (
-            <div className="weekdays" role="group" aria-label="Repeats on">
-              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d, i) => (
-                <button key={d} type="button" aria-pressed={repeatWeekday === i}
-                  aria-label={['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][i]}
-                  onClick={() => setRepeatWeekday(i)}>
-                  {d}
-                </button>
-              ))}
-            </div>
-          )}
-          {repeat === 'monthly' && (
-            <label className="monthday-field">
-              Day of month
-              <select value={repeatMonthday} onChange={(e) => setRepeatMonthday(Number(e.target.value))}>
-                {Array.from({length:31},(_,i)=>i+1).map((d)=>
-                  <option key={d} value={d}>{d}{d>=29?' (clamps to month end)':''}</option>)}
-              </select>
-            </label>
-          )}
-          <label className="check flagged-check">
-            <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
-            Flagged
-          </label>
         </div>
         <label>
           Notes
