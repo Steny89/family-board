@@ -273,6 +273,10 @@ label.check input { min-height: 0; width: 20px; height: 20px; }
 }
 .danger-button.small, .ghost-button.small { min-height: 34px; padding: 6px 12px; font-size: 14px; }
 
+.comment-composer-actions { flex-wrap: wrap; }
+label.post-as { flex-direction: row; align-items: center; gap: 8px; }
+label.post-as select { min-height: 44px; padding: 8px 12px; }
+
 .pill-priority-low { color: #94a3b8; border-color: rgba(148,163,184,.35); }
 .pill-priority-high { color: #fdba74; border-color: rgba(249,115,22,.55); background: rgba(249,115,22,.14); font-weight: 700; }
 .pill-priority-urgent { color: #fecaca; border-color: rgba(239,68,68,.7); background: rgba(239,68,68,.22); font-weight: 800; }

@@ -394,6 +394,8 @@ export default function App() {
           onComment={editing === 'new' ? undefined : (body, parentId) => addComment(editing, body, parentId)}
           onDeleteComment={editing === 'new' ? undefined : deleteComment}
           prioritySupported={prioritySupported}
+          postingAs={postingAs}
+          onPostingAsChange={setPostingAs}
         />
       )}
     </div>
@@ -514,6 +516,10 @@ function ItemModal(props: {
   onComment?: (body: string, parentId: string | null) => void;
   onDeleteComment?: (comment: BoardComment) => Promise<string | null>;
   prioritySupported?: boolean;
+  // Same state as the header "Posting as" picker — changing it here
+  // (or up top) updates both, and the choice persists per device.
+  postingAs: string;
+  onPostingAsChange: (memberId: string) => void;
 }) {
   const { item, members, comments, memberById } = props;
   const [title, setTitle] = useState(item?.title ?? '');
@@ -688,7 +694,17 @@ function ItemModal(props: {
               {replyTo ? 'Your answer' : 'Add a comment'}
               <textarea rows={2} value={commentBody} onChange={(e) => setCommentBody(e.target.value)} />
             </label>
-            <div className="modal-actions">
+            <div className="modal-actions comment-composer-actions">
+              <label className="post-as">
+                Post as:
+                <select
+                  value={props.postingAs}
+                  onChange={(e) => props.onPostingAsChange(e.target.value)}
+                  aria-label="Post as"
+                >
+                  {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+                </select>
+              </label>
               {replyTo && (
                 <button type="button" className="ghost-button" onClick={() => setReplyTo(null)}>
                   Cancel answer
