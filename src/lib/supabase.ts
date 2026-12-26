@@ -22,7 +22,7 @@ export interface Item {
   title: string;
   notes: string;
   status: 'todo' | 'doing' | 'question' | 'waiting' | 'done';
-  category: 'project' | 'fix' | 'buy' | 'errand';
+  category: 'project' | 'fix' | 'buy' | 'errand' | 'chore';
   assignee_member_id: string | null;
   created_by_member_id: string | null;
   due_date: string | null;

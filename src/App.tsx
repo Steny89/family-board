@@ -533,6 +533,7 @@ export default function App() {
                       <span className="pill">
                         {assignee ? assignee.display_name : 'Either'}
                       </span>
+                      {item.category === 'chore' && <span className="pill pill-chore">Chore</span>}
                       {item.priority && item.priority !== 'medium' && (
                         <span className={`pill pill-priority-${item.priority}`}>
                           {PRIORITIES.find((p) => p.id === item.priority)?.label}
@@ -974,6 +975,7 @@ function ItemModal(props: {
               <option value="fix">Fix</option>
               <option value="buy">Buy</option>
               <option value="project">Project</option>
+              <option value="chore">Chore</option>
             </select>
           </label>
           <label>
