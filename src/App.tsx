@@ -539,6 +539,31 @@ function ItemModal(props: {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  // Dirty = any field differs from how the modal opened, or a comment
+  // draft is typed. Backdrop click / Escape / X close instantly when
+  // clean; when dirty they ask inline instead of silently discarding.
+  const dirty =
+    title !== (item?.title ?? '') ||
+    notes !== (item?.notes ?? '') ||
+    status !== (item?.status ?? 'todo') ||
+    assignee !== (item?.assignee_member_id ?? '') ||
+    category !== (item?.category ?? 'errand') ||
+    due !== (item?.due_date ?? '') ||
+    daily !== (item?.daily ?? false) ||
+    flagged !== (item?.flagged ?? false) ||
+    priority !== (item?.priority ?? 'medium') ||
+    commentBody.trim() !== '';
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const requestClose = useCallback(() => {
+    if (dirtyRef.current) setConfirmDiscard(true);
+    else props.onClose();
+  }, [props]);
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
 
   // Lock the board behind the modal and stop scroll chaining: scrolling
   // past the modal's top/bottom must not scroll the columns/page behind
@@ -554,6 +579,7 @@ function ItemModal(props: {
 
     const backdrop = backdropRef.current;
     const modal = modalRef.current;
+    const scroller = bodyRef.current;
     let bounceTimer: number | undefined;
     const jiggle = (direction: 'down' | 'up') => {
       if (!modal) return;
@@ -564,13 +590,14 @@ function ItemModal(props: {
       void modal.offsetWidth;
       modal.classList.add(direction === 'down' ? 'modal-bounce-down' : 'modal-bounce-up');
       window.clearTimeout(bounceTimer);
+      document.removeEventListener('keydown', onKey);
       bounceTimer = window.setTimeout(() => {
         modal.classList.remove('modal-bounce-down', 'modal-bounce-up');
       }, 380);
     };
-    const atTop = () => !modal || modal.scrollTop <= 0;
+    const atTop = () => !scroller || scroller.scrollTop <= 0;
     const atBottom = () =>
-      !modal || modal.scrollTop + modal.clientHeight >= modal.scrollHeight - 1;
+      !scroller || scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
     // A nested textarea that can still scroll in this direction owns the
     // gesture; only jiggle once it (and the modal) are at their limit.
     const nestedCanScroll = (target: EventTarget | null, deltaY: number) => {
@@ -583,6 +610,14 @@ function ItemModal(props: {
 
     const onWheel = (e: WheelEvent) => {
       if (e.deltaY === 0 || nestedCanScroll(e.target, e.deltaY)) return;
+      // Textarea at its own limit (or not scrollable): don't let it be a
+      // wheel dead zone — hand the delta to the modal body scroller.
+      const ta = (e.target as HTMLElement | null)?.closest?.('textarea');
+      if (ta && scroller && ((e.deltaY > 0 && !atBottom()) || (e.deltaY < 0 && !atTop()))) {
+        e.preventDefault();
+        scroller.scrollTop += e.deltaY;
+        return;
+      }
       const insideModal = modal?.contains(e.target as Node);
       if (!insideModal) {
         // Wheel over the backdrop: never scroll the board behind it.
@@ -636,6 +671,10 @@ function ItemModal(props: {
       overscroll = 0;
     };
 
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') requestCloseRef.current();
+    };
+    document.addEventListener('keydown', onKey);
     backdrop?.addEventListener('wheel', onWheel, { passive: false });
     backdrop?.addEventListener('touchstart', onTouchStart, { passive: true });
     backdrop?.addEventListener('touchmove', onTouchMove, { passive: false });
@@ -643,6 +682,7 @@ function ItemModal(props: {
     backdrop?.addEventListener('touchcancel', onTouchEnd);
     return () => {
       window.clearTimeout(bounceTimer);
+      document.removeEventListener('keydown', onKey);
       backdrop?.removeEventListener('wheel', onWheel);
       backdrop?.removeEventListener('touchstart', onTouchStart);
       backdrop?.removeEventListener('touchmove', onTouchMove);
@@ -698,24 +738,37 @@ function ItemModal(props: {
     c.author_member_id ? memberById.get(c.author_member_id)?.display_name ?? 'Someone' : 'Someone';
 
   return (
-    <div className="modal-backdrop" ref={backdropRef} onClick={props.onClose}>
-      <div className="modal" ref={modalRef} role="dialog" aria-label={item ? 'Edit task' : 'Add task'}
+    <div className="modal-backdrop" ref={backdropRef} onClick={requestClose}>
+      <div className="modal" ref={modalRef} role="dialog" aria-modal="true" aria-label={item ? 'Edit task' : 'Add task'}
         onClick={(e) => e.stopPropagation()}>
-        <h2>{item ? 'Task' : 'Add task'}</h2>
+        <div className="modal-header">
+          <h2>{item ? 'Task' : 'Add task'}</h2>
+          <button type="button" className="modal-close" aria-label="Close" title="Close"
+            onClick={requestClose}>×</button>
+        </div>
+        <div className="modal-body" ref={bodyRef}>
         <label>
           Title
           <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
         </label>
         <label>
           Notes
-          <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
-        <div className="form-row">
+        <div className="form-grid">
           <label>
             Column (move task here)
             <select value={status} onChange={(e) => setStatus(e.target.value as ItemStatus)}>
               {COLUMNS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
+          </label>
+          <label>
+            Priority
+            <select value={priority} disabled={!props.prioritySupported}
+              onChange={(e) => setPriority(e.target.value as NonNullable<Item['priority']>)}>
+              {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+            {!props.prioritySupported && <span className="muted">Needs the priority migration in Supabase first</span>}
           </label>
           <label>
             For
@@ -737,51 +790,17 @@ function ItemModal(props: {
             Due
             <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
           </label>
-          <label>
-            Priority
-            <select value={priority} disabled={!props.prioritySupported}
-              onChange={(e) => setPriority(e.target.value as NonNullable<Item['priority']>)}>
-              {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
-            {!props.prioritySupported && <span className="muted">Needs the priority migration in Supabase first</span>}
-          </label>
+          <div className="form-checks">
+            <label className="check">
+              <input type="checkbox" checked={daily} onChange={(e) => setDaily(e.target.checked)} />
+              Daily task (comes back tomorrow)
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
+              Flagged
+            </label>
+          </div>
         </div>
-        <div className="form-row">
-          <label className="check">
-            <input type="checkbox" checked={daily} onChange={(e) => setDaily(e.target.checked)} />
-            Daily task (comes back tomorrow)
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
-            Flagged
-          </label>
-        </div>
-        <div className="modal-actions">
-          {props.onDelete && (
-            <button type="button" className="danger-button" onClick={props.onDelete}>Delete</button>
-          )}
-          <span className="spacer" />
-          <button type="button" className="ghost-button" onClick={props.onClose}>Cancel</button>
-          <button
-            type="button"
-            className="add-button"
-            disabled={!title.trim()}
-            onClick={() => props.onSave({
-              title: title.trim(),
-              notes,
-              status,
-              category,
-              assignee_member_id: assignee || null,
-              due_date: due || null,
-              daily,
-              flagged,
-              priority,
-            })}
-          >
-            Save
-          </button>
-        </div>
-
         {item && props.onComment && (
           <div className="comments">
             <h3>Comments</h3>
@@ -838,6 +857,47 @@ function ItemModal(props: {
             </div>
           </div>
         )}
+        </div>
+        <div className="modal-footer">
+          {confirmDiscard ? (
+            <>
+              <span className="discard-prompt">Discard your changes?</span>
+              <span className="spacer" />
+              <button type="button" className="ghost-button" onClick={() => setConfirmDiscard(false)}>
+                Keep editing
+              </button>
+              <button type="button" className="danger-button" onClick={props.onClose}>
+                Discard
+              </button>
+            </>
+          ) : (
+            <>
+              {props.onDelete && (
+                <button type="button" className="danger-button" onClick={props.onDelete}>Delete</button>
+              )}
+              <span className="spacer" />
+              <button type="button" className="ghost-button" onClick={props.onClose}>Cancel</button>
+              <button
+                type="button"
+                className="add-button"
+                disabled={!title.trim()}
+                onClick={() => props.onSave({
+                  title: title.trim(),
+                  notes,
+                  status,
+                  category,
+                  assignee_member_id: assignee || null,
+                  due_date: due || null,
+                  daily,
+                  flagged,
+                  priority,
+                })}
+              >
+                Save
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
