@@ -540,7 +540,10 @@ export default function App() {
                           {assignee.display_name}
                         </span>
                       ) : (
-                        <span className="pill">Either</span>
+                        <span className="pill pill-assignee pill-mom-dad">
+                          <span className="pill-avatar pill-avatar-split" aria-hidden="true" />
+                          Mom or Dad
+                        </span>
                       )}
                       {item.category === 'chore' && <span className="pill pill-chore">Chore</span>}
                       {item.priority && item.priority !== 'medium' && (
@@ -973,7 +976,7 @@ function ItemModal(props: {
           <label>
             For
             <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-              <option value="">Either</option>
+              <option value="">Mom or Dad</option>
               {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
             </select>
           </label>

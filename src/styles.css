@@ -382,3 +382,11 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
 
 .pill-assignee { font-weight: 800; border: 1.5px solid; display: inline-flex; align-items: center; gap: 6px; }
 .pill-avatar { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #0b1220; flex: none; }
+/* Mom or Dad (no single assignee): Kristen pink blending into Jesse green */
+.pill-mom-dad {
+  color: #ffffff;
+  border-color: rgba(244,114,182,.75);
+  background: linear-gradient(90deg, rgba(244,114,182,.34), rgba(45,212,191,.34));
+  box-shadow: inset 0 0 0 1px rgba(45,212,191,.35);
+}
+.pill-avatar-split { background: linear-gradient(90deg, #f472b6 50%, #2dd4bf 50%); }
