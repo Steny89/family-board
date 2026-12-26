@@ -8,6 +8,7 @@ import { supabase, type Member, type Item, type BoardComment, type AssigneeGroup
 import { isConfigured } from './config';
 import {
   todayInZone,
+  addDays,
   effectiveStatus,
   isDoneToday,
   completionPatch,
@@ -494,6 +495,30 @@ export default function App() {
   if (!authReady) return <div className="shell"><Header dateLabel={dateLabel} timeLabel={timeLabel} /><p className="muted center">Loading…</p></div>;
   if (!session) return <Login dateLabel={dateLabel} timeLabel={timeLabel} />;
 
+  // Task numbers: the stored task_number when the migration has run,
+  // otherwise derived from creation order (oldest = #1).
+  const taskNumbers = useMemo(() => {
+    const map = new Map<string, number>();
+    [...items]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+      .forEach((item, idx) => map.set(item.id, item.task_number ?? idx + 1));
+    return map;
+  }, [items]);
+  const assigneeLabel = (item: Item) =>
+    item.assignee_member_id
+      ? memberById.get(item.assignee_member_id)?.display_name ?? 'Someone'
+      : groupOf(item)?.label ?? 'Mom or Dad';
+  // Due today/tomorrow (household dates), not done, regardless of the
+  // Show filter. Today first, then priority, then task number.
+  const tomorrow = addDays(today, 1);
+  const dueSoon = items
+    .filter((i) => (i.due_date === today || i.due_date === tomorrow)
+      && effectiveStatus(i, today) !== 'done')
+    .sort((a, b) =>
+      (a.due_date === today ? 0 : 1) - (b.due_date === today ? 0 : 1) ||
+      (PRIORITY_RANK[a.priority ?? 'medium'] - PRIORITY_RANK[b.priority ?? 'medium']) ||
+      ((taskNumbers.get(a.id) ?? 0) - (taskNumbers.get(b.id) ?? 0)));
+
   const filterMember = people.find((m) => m.id === showFilter) ?? null;
   const matchesFilter = (item: Item) => {
     if (!filterMember) return true;
@@ -607,6 +632,26 @@ export default function App() {
       {error && <div className="error-banner" role="alert">{error}</div>}
       {loading && <p className="muted center">Loading the board…</p>}
 
+      {dueSoon.length > 0 && (
+        <div className={`due-banner${dueSoon.some((i) => i.due_date === today) ? ' due-banner-urgent' : ''}`}
+          role="note" aria-label="Tasks due soon">
+          <span className="due-banner-icon" aria-hidden="true">⏰</span>
+          {dueSoon.map((item, idx) => (
+            <span key={item.id} className="due-banner-item">
+              {idx > 0 && <span className="due-banner-sep" aria-hidden="true">·</span>}
+              <button
+                type="button"
+                className={`due-banner-link${item.due_date === today ? ' due-today' : ' due-tomorrow'}`}
+                onClick={() => { setOpenQuestion(false); setEditing(item); }}
+              >
+                {assigneeLabel(item)} {groupOf(item)?.kind === 'together' ? 'have' : 'has'} task{' '}
+                {taskNumbers.get(item.id)} due {item.due_date === today ? 'today' : 'tomorrow'}
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="add-task-row">
         <button type="button" className="add-button add-task-button" onClick={() => setEditing('new')}>
           + Add task
@@ -658,6 +703,7 @@ export default function App() {
                 return (
                   <DraggableCard key={item.id} item={item} done={col.id === 'done'} onOpen={() => { setOpenQuestion(false); setEditing(item); }}>
                     <div className="card-title">
+                      <span className="task-number">#{taskNumbers.get(item.id)}</span>{' '}
                       {item.flagged && <span aria-label="Flagged">⚑ </span>}
                       {item.title}
                     </div>
@@ -779,6 +825,7 @@ export default function App() {
           postingAs={postingAs}
           onPostingAsChange={setPostingAs}
           effectiveStatus={editing === 'new' ? 'todo' : effectiveStatus(editing, today)}
+          taskNumber={editing === 'new' ? undefined : taskNumbers.get(editing.id)}
         />
       )}
     </div>
@@ -915,6 +962,7 @@ function ItemModal(props: {
   // Column the task is actually shown in today (a daily task done
   // yesterday is back in To do even though its stored status is done).
   effectiveStatus: ItemStatus;
+  taskNumber?: number;
 }) {
   const { item, members, comments, memberById } = props;
   const [title, setTitle] = useState(item?.title ?? '');
@@ -1075,7 +1123,7 @@ function ItemModal(props: {
       <div className="modal" ref={modalRef} role="dialog" aria-modal="true" aria-label={item ? 'Edit task' : 'Add task'}
         onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>{item ? 'Task' : 'Add task'}</h2>
+          <h2>{item ? `Task${props.taskNumber ? ` #${props.taskNumber}` : ''}` : 'Add task'}</h2>
           <button type="button" className="modal-close" aria-label="Close" title="Close"
             onClick={requestClose}>×</button>
         </div>

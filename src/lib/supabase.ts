@@ -40,6 +40,9 @@ export interface Item {
   times_done: number;
   last_done_date: string | null;
   sort_order: number;
+  // Stable display number (migration-task-numbers.sql). Absent until
+  // that migration runs; the app then derives it from creation order.
+  task_number?: number | null;
   created_at: string;
   updated_at: string;
 }
