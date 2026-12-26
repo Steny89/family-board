@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors,
+  useDraggable, useDroppable, type DragEndEvent, type DragOverEvent, type DragStartEvent,
+} from '@dnd-kit/core';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, type Member, type Item, type BoardComment } from './lib/supabase';
 import { isConfigured } from './config';
@@ -44,7 +48,14 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
   const [dragOver, setDragOver] = useState<ItemStatus | null>(null);
-  const dragId = useRef<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  // Mouse: drag after 8px so a plain click still opens the tile.
+  // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
+  // (moving before the hold completes) is never hijacked by a drag.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
 
   // ---- auth -------------------------------------------------------------
   useEffect(() => {
@@ -157,7 +168,13 @@ export default function App() {
     if (!supabase || !householdId) return;
     setError(null);
     if (editing && editing !== 'new') {
-      fail((await supabase.from('items').update(draft).eq('id', editing.id)).error);
+      const { status: nextStatus, ...fields } = draft;
+      fail((await supabase.from('items').update(fields).eq('id', editing.id)).error);
+      setEditing(null);
+      if (nextStatus && nextStatus !== effectiveStatus(editing, today)) {
+        await moveItem({ ...editing, ...fields }, nextStatus);
+        return;
+      }
     } else {
       fail((await supabase.from('items').insert({
         ...draft,
@@ -255,23 +272,29 @@ export default function App() {
       {error && <div className="error-banner" role="alert">{error}</div>}
       {loading && <p className="muted center">Loading the board…</p>}
 
+      <DndContext
+        sensors={sensors}
+        onDragStart={(e: DragStartEvent) => setActiveId(String(e.active.id))}
+        onDragOver={(e: DragOverEvent) => setDragOver((e.over?.id as ItemStatus) ?? null)}
+        onDragCancel={() => { setActiveId(null); setDragOver(null); }}
+        onDragEnd={(e: DragEndEvent) => {
+          setActiveId(null);
+          setDragOver(null);
+          const target = e.over?.id as ItemStatus | undefined;
+          const item = items.find((i) => i.id === e.active.id);
+          if (item && target && effectiveStatus(item, today) !== target) moveItem(item, target);
+        }}
+      >
       <main className="board">
         {COLUMNS.map((col) => {
           const colItems = byColumn(col.id);
           return (
-            <section
+            <DroppableColumn
               key={col.id}
-              className={`column${dragOver === col.id ? ' column-dragover' : ''}`}
-              style={{ '--accent': col.accent } as React.CSSProperties}
-              aria-label={col.label}
-              onDragOver={(e) => { e.preventDefault(); setDragOver(col.id); }}
-              onDragLeave={() => setDragOver(null)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(null);
-                const item = items.find((i) => i.id === dragId.current);
-                if (item && effectiveStatus(item, today) !== col.id) moveItem(item, col.id);
-              }}
+              id={col.id}
+              label={col.label}
+              accent={col.accent}
+              isOver={dragOver === col.id}
             >
               <h2 className="column-title">
                 <span className="column-dot" style={{ background: col.accent }} />
@@ -284,13 +307,7 @@ export default function App() {
                 const assignee = item.assignee_member_id ? memberById.get(item.assignee_member_id) : null;
                 const count = commentCount.get(item.id) ?? 0;
                 return (
-                  <article
-                    key={item.id}
-                    className="card"
-                    draggable
-                    onDragStart={() => { dragId.current = item.id; }}
-                    onClick={() => setEditing(item)}
-                  >
+                  <DraggableCard key={item.id} item={item} onOpen={() => setEditing(item)}>
                     <div className="card-title">
                       {item.flagged && <span aria-label="Flagged">⚑ </span>}
                       {item.title}
@@ -309,23 +326,22 @@ export default function App() {
                       )}
                       {count > 0 && <span className="pill">💬 {count}</span>}
                     </div>
-                    <div className="card-actions" onClick={(e) => e.stopPropagation()}>
-                      {COLUMNS.filter((c) => c.id !== col.id).map((c) => (
-                        <button key={c.id} type="button" className="move-button"
-                          title={`Move to ${c.label}`} aria-label={`Move to ${c.label}`}
-                          onClick={() => moveItem(item, c.id)}>
-                          → {c.short}
-                        </button>
-                      ))}
-                    </div>
-                  </article>
+                  </DraggableCard>
                 );
               })}
               </div>
-            </section>
+            </DroppableColumn>
           );
         })}
       </main>
+      <DragOverlay dropAnimation={null}>
+        {activeId ? (
+          <div className="card card-ghost">
+            <div className="card-title">{items.find((i) => i.id === activeId)?.title}</div>
+          </div>
+        ) : null}
+      </DragOverlay>
+      </DndContext>
 
       <footer className="footer">Signed in as {session.user.email} · updates live</footer>
 
@@ -342,6 +358,38 @@ export default function App() {
         />
       )}
     </div>
+  );
+}
+
+function DroppableColumn(props: {
+  id: ItemStatus; label: string; accent: string; isOver: boolean; children: React.ReactNode;
+}) {
+  const { setNodeRef } = useDroppable({ id: props.id });
+  return (
+    <section
+      ref={setNodeRef}
+      className={`column${props.isOver ? ' column-dragover' : ''}`}
+      style={{ '--accent': props.accent } as React.CSSProperties}
+      aria-label={props.label}
+    >
+      {props.children}
+    </section>
+  );
+}
+
+function DraggableCard(props: { item: Item; onOpen: () => void; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: props.item.id });
+  return (
+    <article
+      ref={setNodeRef}
+      className={`card${isDragging ? ' card-dragging' : ''}`}
+      title="Drag to another column, or tap to open"
+      onClick={props.onOpen}
+      {...listeners}
+      {...attributes}
+    >
+      {props.children}
+    </article>
   );
 }
 
@@ -446,7 +494,7 @@ function ItemModal(props: {
         </label>
         <div className="form-row">
           <label>
-            Column
+            Column (move task here)
             <select value={status} onChange={(e) => setStatus(e.target.value as ItemStatus)}>
               {COLUMNS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
@@ -521,7 +569,7 @@ function ItemModal(props: {
                     <p>{r.body}</p>
                   </div>
                 ))}
-                <button type="button" className="move-button" onClick={() => setReplyTo(c.id)}>Answer</button>
+                <button type="button" className="ghost-button answer-button" onClick={() => setReplyTo(c.id)}>Answer</button>
               </div>
             ))}
             <label>
