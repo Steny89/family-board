@@ -864,7 +864,10 @@ function ItemModal(props: {
         <div className="modal-body" ref={bodyRef}>
         <label>
           Title
-          <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+          {/* Autofocus only with a mouse/trackpad: on touch devices it
+              pops the on-screen keyboard over the modal immediately. */}
+          <input value={title} onChange={(e) => setTitle(e.target.value)}
+            autoFocus={typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches} />
         </label>
         <label>
           Notes
