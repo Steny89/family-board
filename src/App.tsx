@@ -719,7 +719,6 @@ export default function App() {
                   <DraggableCard key={item.id} item={item} done={col.id === 'done'} onOpen={() => setEditing(item)}>
                     <div className="card-title">
                       <span className="task-number">#{taskNumbers.get(item.id)}</span>{' '}
-                      {item.flagged && <span aria-label="Flagged">⚑ </span>}
                       {item.title}
                     </div>
                     {item.notes && <p className="card-notes">{item.notes}</p>}
@@ -966,7 +965,6 @@ function ItemModal(props: {
       item?.repeat_monthday ?? Number(props.today.slice(8, 10)));
   const [repeatMonthDate, setRepeatMonthDate] = useState(initialMonthDate);
   const repeatMonthday = Number(repeatMonthDate.slice(8, 10)) || 1;
-  const [flagged, setFlagged] = useState(item?.flagged ?? false);
   const [priority, setPriority] = useState<NonNullable<Item['priority']>>(item?.priority ?? 'medium');
   const [commentBody, setCommentBody] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
@@ -1001,7 +999,6 @@ function ItemModal(props: {
     repeat !== (item ? repeatTypeOf(item) : 'none') ||
     repeatWeekday !== (item?.repeat_weekday ?? weekdayOf(props.today)) ||
     repeatMonthDate !== initialMonthDate ||
-    flagged !== (item?.flagged ?? false) ||
     priority !== (item?.priority ?? 'medium') ||
     commentBody.trim() !== '';
   const dirtyRef = useRef(dirty);
@@ -1110,7 +1107,7 @@ function ItemModal(props: {
     repeat_type: repeat,
     repeat_weekday: repeat === 'weekly' ? repeatWeekday : null,
     repeat_monthday: repeat === 'monthly' ? repeatMonthday : null,
-    flagged,
+    flagged: item?.flagged ?? false,
     priority,
   });
 
@@ -1245,10 +1242,6 @@ function ItemModal(props: {
                   }} />
               </label>
             )}
-            <label className="check flagged-check">
-              <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
-              Flagged
-            </label>
           </div>
           {repeat === 'monthly' && (
             <span className="muted">

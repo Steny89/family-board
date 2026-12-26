@@ -437,7 +437,7 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
   grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
 }
 .repeat-field { display: flex; flex-direction: column; gap: 6px; }
-/* Repeat dropdown + conditional weekday/date dropdown + Flagged in
+/* Repeat dropdown + conditional weekday/date dropdown in
    one compact row; fields wrap instead of squeezing on tablet. */
 .repeat-row {
   display: grid; gap: 10px 12px; align-items: end;
@@ -451,7 +451,6 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .repeat-row input[type="date"] {
   -webkit-appearance: none; appearance: none; text-align: left;
 }
-.flagged-check { align-self: center; padding-bottom: 10px; }
 @media (max-width: 640px) {
   .form-row-3 { grid-template-columns: 1fr 1fr; }
   .form-row-3 label:last-child { grid-column: span 2; }
