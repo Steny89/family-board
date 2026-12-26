@@ -416,10 +416,26 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
   min-height: 54px; padding: 12px 14px; border-radius: 14px;
   font-size: 19px; font-weight: 700;
 }
-.form-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px 12px; }
-.form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.form-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+.form-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .form-row-3 label, .form-row-2 label { min-width: 0; }
-.form-row-3 select, .form-row-2 select, .form-row-2 input { width: 100%; min-height: 46px; font-weight: 600; }
+/* Every control (incl. the date input in the 3-col Add row) must
+   shrink to its grid cell: iOS Safari gives input[type=date] a wide
+   intrinsic size that otherwise spills over the Type field. */
+.form-row-3 select, .form-row-2 select,
+.form-row-3 input, .form-row-2 input {
+  width: 100%; min-width: 0; max-width: 100%;
+  min-height: 46px; font-weight: 600;
+}
+.due-type-row input[type="date"] {
+  min-width: 0; -webkit-appearance: none; appearance: none;
+  text-align: left;
+}
+/* Due/Type(/Posting as): fields wrap instead of squeezing/overlapping
+   when the modal is narrow (tablet portrait, split view). */
+.due-type-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
 .repeat-field { display: flex; flex-direction: column; gap: 8px; }
 .field-label { font-size: 13px; font-weight: 600; }
 .segmented {

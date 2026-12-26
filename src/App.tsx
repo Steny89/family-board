@@ -1165,7 +1165,7 @@ function ItemModal(props: {
             {!props.prioritySupported && <span className="muted">Needs the priority migration in Supabase first</span>}
           </label>
         </div>
-        <div className={item ? 'form-row-2' : 'form-row-3'}>
+        <div className={`due-type-row ${item ? 'form-row-2' : 'form-row-3'}`}>
           <label>
             Due
             <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
