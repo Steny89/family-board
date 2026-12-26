@@ -230,15 +230,42 @@ input:focus, textarea:focus, select:focus { outline: 2px solid rgba(45,212,191,.
   box-shadow: 0 24px 44px rgba(0,0,0,.55), 0 4px 10px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.16);
 }
 .answer-button { min-height: 38px; padding: 6px 14px; }
+/* While a tile is open the board behind it must not scroll. The modal
+   contains its own overscroll and jiggles at its limits instead of
+   chaining the scroll to the columns/page behind it. */
+body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(2,10,16,.72);
-  display: grid; place-items: center; padding: 16px; z-index: 20; overflow-y: auto;
+  display: grid; place-items: center; padding: 16px; z-index: 20;
+  overflow: hidden; overscroll-behavior: contain;
 }
 .modal {
-  width: min(640px, 96vw); max-height: 92vh; overflow-y: auto;
+  width: min(640px, 96vw);
+  max-height: 92vh; max-height: 92dvh;
+  overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--border); border-radius: 24px;
   background: #0a2233; padding: 24px;
   display: flex; flex-direction: column; gap: 14px;
+  will-change: transform;
+}
+.modal textarea { overscroll-behavior: contain; }
+@keyframes modal-bounce-down {
+  0% { transform: translateY(0); }
+  35% { transform: translateY(10px); }
+  65% { transform: translateY(-3px); }
+  100% { transform: translateY(0); }
+}
+@keyframes modal-bounce-up {
+  0% { transform: translateY(0); }
+  35% { transform: translateY(-10px); }
+  65% { transform: translateY(3px); }
+  100% { transform: translateY(0); }
+}
+.modal-bounce-down { animation: modal-bounce-down 360ms ease; }
+.modal-bounce-up { animation: modal-bounce-up 360ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-bounce-down, .modal-bounce-up { animation: none; }
 }
 .modal h2, .modal h3 { margin: 0; }
 .form-row { display: flex; flex-wrap: wrap; gap: 12px; }

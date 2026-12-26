@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors,
   useDraggable, useDroppable, type DragEndEvent, type DragOverEvent, type DragStartEvent,
@@ -537,6 +537,122 @@ function ItemModal(props: {
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set());
   const [commentError, setCommentError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  // Lock the board behind the modal and stop scroll chaining: scrolling
+  // past the modal's top/bottom must not scroll the columns/page behind
+  // it. At the limit the modal gives a small rubber-band jiggle instead.
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    body.classList.add('modal-open');
+
+    const backdrop = backdropRef.current;
+    const modal = modalRef.current;
+    let bounceTimer: number | undefined;
+    const jiggle = (direction: 'down' | 'up') => {
+      if (!modal) return;
+      modal.style.transition = '';
+      modal.style.transform = '';
+      modal.classList.remove('modal-bounce-down', 'modal-bounce-up');
+      // Restart the animation even on repeated overscroll.
+      void modal.offsetWidth;
+      modal.classList.add(direction === 'down' ? 'modal-bounce-down' : 'modal-bounce-up');
+      window.clearTimeout(bounceTimer);
+      bounceTimer = window.setTimeout(() => {
+        modal.classList.remove('modal-bounce-down', 'modal-bounce-up');
+      }, 380);
+    };
+    const atTop = () => !modal || modal.scrollTop <= 0;
+    const atBottom = () =>
+      !modal || modal.scrollTop + modal.clientHeight >= modal.scrollHeight - 1;
+    // A nested textarea that can still scroll in this direction owns the
+    // gesture; only jiggle once it (and the modal) are at their limit.
+    const nestedCanScroll = (target: EventTarget | null, deltaY: number) => {
+      const el = (target as HTMLElement | null)?.closest?.('textarea');
+      if (!el || el.scrollHeight <= el.clientHeight + 1) return false;
+      return deltaY < 0
+        ? el.scrollTop > 0
+        : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY === 0 || nestedCanScroll(e.target, e.deltaY)) return;
+      const insideModal = modal?.contains(e.target as Node);
+      if (!insideModal) {
+        // Wheel over the backdrop: never scroll the board behind it.
+        e.preventDefault();
+        jiggle(e.deltaY < 0 ? 'down' : 'up');
+      } else if (e.deltaY < 0 && atTop()) {
+        e.preventDefault();
+        jiggle('down');
+      } else if (e.deltaY > 0 && atBottom()) {
+        e.preventDefault();
+        jiggle('up');
+      }
+    };
+
+    // Touch rubber-band: once the modal is at its limit, dragging further
+    // pulls the modal with resistance and it springs back on release.
+    let lastY: number | null = null;
+    let overscroll = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      lastY = e.touches[0]?.clientY ?? null;
+      overscroll = 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!modal || lastY === null || e.touches.length !== 1) return;
+      const y = e.touches[0].clientY;
+      const delta = y - lastY;
+      lastY = y;
+      if (!modal.contains(e.target as Node)) {
+        e.preventDefault(); // backdrop touch-drag: board stays put
+        return;
+      }
+      if (nestedCanScroll(e.target, -delta)) { overscroll = 0; return; }
+      if ((atTop() && delta > 0) || (atBottom() && delta < 0)) {
+        overscroll += delta;
+        e.preventDefault();
+        const pull = Math.max(-30, Math.min(30, overscroll * 0.4));
+        modal.style.transition = 'none';
+        modal.style.transform = `translateY(${pull}px)`;
+      } else if (overscroll !== 0) {
+        overscroll = 0;
+        modal.style.transition = 'transform 240ms ease';
+        modal.style.transform = '';
+      }
+    };
+    const onTouchEnd = () => {
+      lastY = null;
+      if (modal && overscroll !== 0) {
+        modal.style.transition = 'transform 320ms cubic-bezier(0.2, 1.6, 0.4, 1)';
+        modal.style.transform = '';
+      }
+      overscroll = 0;
+    };
+
+    backdrop?.addEventListener('wheel', onWheel, { passive: false });
+    backdrop?.addEventListener('touchstart', onTouchStart, { passive: true });
+    backdrop?.addEventListener('touchmove', onTouchMove, { passive: false });
+    backdrop?.addEventListener('touchend', onTouchEnd);
+    backdrop?.addEventListener('touchcancel', onTouchEnd);
+    return () => {
+      window.clearTimeout(bounceTimer);
+      backdrop?.removeEventListener('wheel', onWheel);
+      backdrop?.removeEventListener('touchstart', onTouchStart);
+      backdrop?.removeEventListener('touchmove', onTouchMove);
+      backdrop?.removeEventListener('touchend', onTouchEnd);
+      backdrop?.removeEventListener('touchcancel', onTouchEnd);
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.classList.remove('modal-open');
+    };
+  }, []);
 
   const visible = comments.filter((c) => !deletedIds.has(c.id));
   const topLevel = visible.filter((c) => !c.parent_id);
@@ -582,8 +698,8 @@ function ItemModal(props: {
     c.author_member_id ? memberById.get(c.author_member_id)?.display_name ?? 'Someone' : 'Someone';
 
   return (
-    <div className="modal-backdrop" onClick={props.onClose}>
-      <div className="modal" role="dialog" aria-label={item ? 'Edit task' : 'Add task'}
+    <div className="modal-backdrop" ref={backdropRef} onClick={props.onClose}>
+      <div className="modal" ref={modalRef} role="dialog" aria-label={item ? 'Edit task' : 'Add task'}
         onClick={(e) => e.stopPropagation()}>
         <h2>{item ? 'Task' : 'Add task'}</h2>
         <label>
