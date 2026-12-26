@@ -7,11 +7,9 @@
 // The service_role key is the opposite: it bypasses RLS and must NEVER
 // appear in this repo, the website, or chat.
 //
-// TODO(Jesse): paste the anon public key below.
-//   Supabase dashboard → family-board project → Project Settings → API
-//   → "anon public" key. It's safe to share with Lexi to commit for you.
+// This is the publishable (anon) key — public by design, safe in this repo.
 export const SUPABASE_URL = 'https://lrholicahckhdnufznen.supabase.co';
-export const SUPABASE_ANON_KEY = 'PASTE_ANON_PUBLIC_KEY_HERE';
+export const SUPABASE_ANON_KEY = 'sb_publishable_bAhCdQ_zvrGGdOCHnRniHA_B_Q7S06Z';
 
 export const isConfigured =
   SUPABASE_URL.startsWith('https://') &&

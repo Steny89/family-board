@@ -54,6 +54,6 @@ npm run dev
 3. PWA polish + wake-lock
 4. Migrate items from the Muse space, cut over
 
-## Remaining setup: anon key
+## Config
 
-Paste the Supabase **anon public** key into `src/config.ts` (dashboard → Project Settings → API). Public by design; RLS is the lock. Until then the site shows a setup screen.
+The Supabase publishable (anon) key lives in `src/config.ts` — public by design; RLS is the lock.
