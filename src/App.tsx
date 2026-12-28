@@ -752,14 +752,7 @@ export default function App() {
           <span className="clock-date">{dateLabel}</span>
           <span className="clock-time">{timeLabel}</span>
         </button>
-        <button
-          type="button"
-          className="ghost-button calendar-toggle"
-          aria-haspopup="dialog"
-          onClick={() => setCalendarOpen(true)}
-        >
-          📅 Calendar
-        </button>
+        <div aria-hidden="true" />
         </div>
       </header>
 
