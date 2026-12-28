@@ -201,7 +201,7 @@ export default function App() {
   const [showReminderSupported, setShowReminderSupported] = useState(false);
   // Internal calendar (migration-calendar.sql). Until it runs, the
   // Calendar view explains the one setup step; the board is untouched.
-  const [view, setView] = useState<'board' | 'calendar'>('board');
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [calEvents, setCalEvents] = useState<CalendarEvent[]>([]);
   const [calSync, setCalSync] = useState<CalendarSync | null>(null);
   const [calSupported, setCalSupported] = useState<boolean | null>(null);
@@ -347,15 +347,28 @@ export default function App() {
   // tablet should never sit on a stale build). If that reload somehow
   // still lands on the old shell, don't loop — the banner below takes over.
   useEffect(() => {
-    if (!updateBuildId || editing) return;
+    if (!updateBuildId || editing || calendarOpen) return;
     if (sessionStorage.getItem('fb-update-tried') === updateBuildId) return;
     sessionStorage.setItem('fb-update-tried', updateBuildId);
     hardRefresh();
-  }, [updateBuildId, editing]);
+  }, [updateBuildId, editing, calendarOpen]);
 
   useEffect(() => { if (postingAs) localStorage.setItem('fb-posting-as', postingAs); }, [postingAs]);
   useEffect(() => { localStorage.setItem('fb-show-filter', showFilter); }, [showFilter]);
   useEffect(() => { localStorage.removeItem('fb-wall'); }, []);
+
+  // Calendar opens as a modal over the board, like a task: backdrop
+  // click / Esc / x closes it, board stays put behind it.
+  useEffect(() => {
+    if (!calendarOpen) return;
+    document.body.classList.add('modal-open');
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setCalendarOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.classList.remove('modal-open');
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [calendarOpen]);
 
   // Track fullscreen so the button label flips to Exit.
   useEffect(() => {
@@ -708,11 +721,11 @@ export default function App() {
         </div>
         <button
           type="button"
-          className={`ghost-button calendar-toggle${view === 'calendar' ? ' chip-active' : ''}`}
-          aria-pressed={view === 'calendar'}
-          onClick={() => setView(view === 'calendar' ? 'board' : 'calendar')}
+          className="ghost-button calendar-toggle"
+          aria-haspopup="dialog"
+          onClick={() => setCalendarOpen(true)}
         >
-          📅 {view === 'calendar' ? 'Board' : 'Calendar'}
+          📅 Calendar
         </button>
         </div>
         <div className="header-row header-row-controls">
@@ -789,17 +802,6 @@ export default function App() {
         </div>
       )}
 
-      {view === 'calendar' ? (
-        <CalendarView
-          events={calEvents}
-          sync={calSync}
-          supported={calSupported}
-          today={today}
-          onSync={requestSync}
-          onAdd={addLocalEvent}
-          onDelete={deleteLocalEvent}
-        />
-      ) : (
       <>
       <div className="add-task-row">
         <button type="button" className="add-button add-task-button" onClick={() => setEditing('new')}>
@@ -911,7 +913,6 @@ export default function App() {
       </DragOverlay>
       </DndContext>
       </>
-      )}
 
       <footer className="footer">
         <span className="footer-signed-in">Signed in as {session.user.email} · updates live</span>
@@ -956,6 +957,30 @@ export default function App() {
           Sign out
         </button>
       </footer>
+
+      {calendarOpen && (
+        <div className="modal-backdrop" onClick={() => setCalendarOpen(false)}>
+          <div className="modal calendar-modal" role="dialog" aria-modal="true" aria-label="Calendar"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>📅 Calendar</h2>
+              <button type="button" className="modal-close" aria-label="Close" title="Close"
+                onClick={() => setCalendarOpen(false)}>×</button>
+            </div>
+            <div className="modal-body calendar-modal-body">
+              <CalendarView
+                events={calEvents}
+                sync={calSync}
+                supported={calSupported}
+                today={today}
+                onSync={requestSync}
+                onAdd={addLocalEvent}
+                onDelete={deleteLocalEvent}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <ItemModal
@@ -1145,7 +1170,7 @@ function CalendarView(props: {
       </aside>
 
       {detail && (
-        <div className="modal-backdrop" onClick={() => setDetail(null)}>
+        <div className="modal-backdrop modal-backdrop-nested" onClick={() => setDetail(null)}>
           <div className="modal cal-modal" role="dialog" aria-label={detail.title}
             onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
@@ -1219,7 +1244,7 @@ function AddEventModal(props: {
   };
 
   return (
-    <div className="modal-backdrop" onClick={props.onClose}>
+    <div className="modal-backdrop modal-backdrop-nested" onClick={props.onClose}>
       <form className="modal cal-modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <div className="modal-header">
           <h2>Add event</h2>
