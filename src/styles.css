@@ -889,3 +889,35 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
      at this width in App.tsx, so nothing else claims the gesture. */
   .board, .column, .column-body, .card { touch-action: pan-x pan-y; }
 }
+
+/* Phone calendar modal (Jesse screenshot 2026-12-27): compact cells,
+   modal body is the one scroller, Today panel stacks below the grid
+   in normal flow instead of overlapping the last week row. */
+@media (max-width: 760px) {
+  .calendar-modal { width: 100%; height: 96vh; height: 96dvh; }
+  .calendar-modal-body { padding: 8px; overflow-y: auto; }
+  .calendar-modal-body .calendar {
+    display: flex; flex-direction: column;
+    height: auto; min-height: 0; overflow: visible; gap: 10px;
+  }
+  .cal-month, .cal-side { flex: none; overflow: visible; padding: 12px; border-radius: 20px; }
+  .cal-toolbar { gap: 6px; margin-bottom: 8px; }
+  .cal-month-label { font-size: 19px; }
+  .cal-sync-state { order: 5; flex-basis: 100%; font-size: 12px; }
+  .cal-weekdays { font-size: 11.5px; padding-bottom: 4px; }
+  .cal-grid { gap: 4px; }
+  .cal-cell {
+    min-height: 0; aspect-ratio: 1 / 1.08; overflow: hidden;
+    padding: 4px; gap: 2px; border-radius: 10px;
+  }
+  .cal-daynum { font-size: 13.5px; line-height: 1.1; }
+  /* Chips shrink to a dot/time on phone; full title lives in the
+     Today/selected panel below and the event detail modal. */
+  .cal-chip {
+    font-size: 9.5px; line-height: 1.2; padding: 1px 4px;
+    border-radius: 999px; text-align: center;
+  }
+  .cal-chip-title { display: none; }
+  .cal-cell .cal-chip:nth-of-type(n + 4) { display: none; }
+  .cal-more { font-size: 9.5px; }
+}

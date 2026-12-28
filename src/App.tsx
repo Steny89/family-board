@@ -1377,7 +1377,10 @@ function CalendarView(props: {
               <span className="cal-daynum">{Number(day.slice(8, 10))}</span>
               {(byDay.get(day) ?? []).slice(0, 3).map((ev) => (
                 <span key={ev.id} className={`cal-chip${ev.source === 'local' ? ' cal-chip-local' : ''}`}>
-                  {ev.all_day ? '' : `${zoneTime(ev.start_at).replace(':00 ', ' ')} `}{ev.title}
+                  <span className="cal-chip-time">
+                    {ev.all_day ? '•' : zoneTime(ev.start_at).replace(':00 ', ' ')}
+                  </span>{' '}
+                  <span className="cal-chip-title">{ev.title}</span>
                 </span>
               ))}
               {(byDay.get(day) ?? []).length > 3 && (
