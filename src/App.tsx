@@ -76,7 +76,9 @@ const parseQuestion = (body: string) => {
 // Wall-tablet controls (Stay awake / Refresh / Full screen) are only
 // needed on the tablet, so they only show in the installed home-screen
 // app (standalone/fullscreen display mode) or on a tablet-sized touch
-// screen still in the browser. Desktop and phone browsers stay clean.
+// screen still in the browser. Desktop and phones stay clean — even an
+// installed phone PWA: phones don't need keep-awake, and swipe-down
+// pull-to-refresh is native there (Jesse, v2.0 screenshot).
 // iOS/iPadOS Safari has no usable element fullscreen for a web page, so
 // there the route is Add to Home Screen -> standalone PWA (no bars).
 const isStandalone = () =>
@@ -86,7 +88,16 @@ const isStandalone = () =>
 const isTabletLike = () =>
   window.matchMedia('(pointer: coarse)').matches &&
   Math.min(window.innerWidth, window.innerHeight) >= 600;
-const showWallControls = () => isStandalone() || isTabletLike();
+// Phone breakpoints, matching styles.css: portrait <=760px, or the
+// short landscape-phone shape. iPad (min dimension >=600, taller in
+// landscape) never matches either.
+const isPhoneLike = () =>
+  window.matchMedia('(max-width: 760px)').matches ||
+  window.matchMedia(
+    '(orientation: landscape) and (max-width: 950px) and (max-height: 500px)',
+  ).matches;
+const showWallControls = () =>
+  !isPhoneLike() && (isStandalone() || isTabletLike());
 const isIOS = () =>
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

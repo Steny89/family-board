@@ -882,6 +882,9 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
     overflow-wrap: anywhere;
   }
   .footer-version { white-space: nowrap; }
+  /* No Stay awake / Refresh on phones (pull-to-refresh is native);
+     App.tsx already gates them off, this is belt-and-suspenders. */
+  .wall-controls { display: none; }
   .sign-out-button { font-size: 12.5px; }
   .column { flex-basis: 82vw; }
   /* Swipe anywhere: cards/columns must hand horizontal pans to the
@@ -1016,5 +1019,7 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
   .footer-signed-in {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  /* No Stay awake / Refresh on phones (pull-to-refresh is native). */
+  .wall-controls { display: none; }
   .sign-out-button { font-size: 12px; }
 }
