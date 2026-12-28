@@ -189,8 +189,9 @@ function BrandMark() {
 type WeatherData = {
   temp: number; code: number; isDay: boolean; wind: number;
   hi: number; lo: number;
-  hours: { label: string; temp: number; code: number }[];
+  hours: { label: string; temp: number; code: number; precip: number | null }[];
   days: { label: string; hi: number; lo: number; code: number }[];
+  week: { label: string; date: string; hi: number; lo: number; code: number; precip: number | null; wind: number | null }[];
 };
 const weatherLabel = (code: number): string =>
   code === 0 ? 'Clear' : code <= 2 ? 'Mostly sunny' : code === 3 ? 'Cloudy'
@@ -210,16 +211,17 @@ const weatherGlyph = (code: number, isDay = true): string =>
 function WeatherPanel() {
   const [wx, setWx] = useState<WeatherData | null>(null);
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let alive = true;
     const load = async () => {
       try {
         const url = 'https://api.open-meteo.com/v1/forecast?latitude=46.66&longitude=-92.52'
           + '&current=temperature_2m,weather_code,is_day,wind_speed_10m'
-          + '&hourly=temperature_2m,weather_code'
-          + '&daily=weather_code,temperature_2m_max,temperature_2m_min'
+          + '&hourly=temperature_2m,weather_code,precipitation_probability'
+          + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max'
           + '&temperature_unit=fahrenheit&wind_speed_unit=mph'
-          + '&timezone=America%2FChicago&forecast_days=4';
+          + '&timezone=America%2FChicago&forecast_days=7';
         const res = await fetch(url);
         if (!res.ok) throw new Error(String(res.status));
         const d = await res.json();
@@ -228,7 +230,7 @@ function WeatherPanel() {
         const hours = [0, 3, 6, 9].map((off) => {
           const i = Math.min(startIdx + off, d.hourly.time.length - 1);
           const label = new Date(d.hourly.time[i]).toLocaleTimeString('en-US', { hour: 'numeric' });
-          return { label, temp: Math.round(d.hourly.temperature_2m[i]), code: d.hourly.weather_code[i] };
+          return { label, temp: Math.round(d.hourly.temperature_2m[i]), code: d.hourly.weather_code[i], precip: d.hourly.precipitation_probability?.[i] ?? null };
         });
         const days = [1, 2, 3].map((i) => ({
           label: new Date(`${d.daily.time[i]}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' }),
@@ -236,12 +238,20 @@ function WeatherPanel() {
           lo: Math.round(d.daily.temperature_2m_min[i]),
           code: d.daily.weather_code[i],
         }));
+        const week = (d.daily.time as string[]).map((date: string, i: number) => ({
+          label: i === 0 ? 'Today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' }),
+          date: new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          hi: Math.round(d.daily.temperature_2m_max[i]), lo: Math.round(d.daily.temperature_2m_min[i]),
+          code: d.daily.weather_code[i],
+          precip: d.daily.precipitation_probability_max?.[i] ?? null,
+          wind: d.daily.wind_speed_10m_max?.[i] != null ? Math.round(d.daily.wind_speed_10m_max[i]) : null,
+        }));
         if (!alive) return;
         setWx({
           temp: Math.round(d.current.temperature_2m), code: d.current.weather_code,
           isDay: d.current.is_day === 1, wind: Math.round(d.current.wind_speed_10m),
           hi: Math.round(d.daily.temperature_2m_max[0]), lo: Math.round(d.daily.temperature_2m_min[0]),
-          hours, days,
+          hours, days, week,
         });
         setFailed(false);
       } catch { if (alive) setFailed(true); }
@@ -250,9 +260,19 @@ function WeatherPanel() {
     const t = setInterval(load, 30 * 60 * 1000);
     return () => { alive = false; clearInterval(t); };
   }, []);
+  useEffect(() => {
+    if (!open) return;
+    document.body.classList.add('modal-open');
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => { document.body.classList.remove('modal-open'); window.removeEventListener('keydown', onKey); };
+  }, [open]);
   if (!wx) return failed ? null : <div className="weather-panel weather-loading" aria-hidden="true" />;
   return (
-    <section className="weather-panel" aria-label={`Carlton weather: ${wx.temp} degrees, ${weatherLabel(wx.code)}`}>
+    <>
+    <button type="button" className="weather-panel weather-button" aria-haspopup="dialog"
+      aria-label={`Carlton weather: ${wx.temp} degrees, ${weatherLabel(wx.code)}. Open weekly forecast`}
+      title="Weekly forecast" onClick={() => setOpen(true)}>
       <div className="weather-now">
         <span className="weather-glyph" aria-hidden="true">{weatherGlyph(wx.code, wx.isDay)}</span>
         <span className="weather-temp">{wx.temp}°</span>
@@ -276,7 +296,43 @@ function WeatherPanel() {
           </span>
         ))}
       </div>
-    </section>
+    </button>
+    {open && (
+      <div className="modal-backdrop" onClick={() => setOpen(false)}>
+        <div className="modal weather-modal" role="dialog" aria-modal="true" aria-label="Weekly weather, Carlton"
+          onClick={(e) => e.stopPropagation()}>
+          <div className="modal-header">
+            <h2>{weatherGlyph(wx.code, wx.isDay)} Carlton — {wx.temp}° {weatherLabel(wx.code)}</h2>
+            <button type="button" className="modal-close" aria-label="Close" title="Close"
+              onClick={() => setOpen(false)}>×</button>
+          </div>
+          <div className="modal-body">
+            <div className="weather-week">
+              {wx.week.map((d) => (
+                <div key={d.date + d.label} className="weather-week-row">
+                  <span className="weather-week-day"><strong>{d.label}</strong><small>{d.date}</small></span>
+                  <span className="weather-week-cond"><span aria-hidden="true">{weatherGlyph(d.code)}</span> {weatherLabel(d.code)}</span>
+                  <span className="weather-week-temps"><strong>{d.hi}°</strong> / {d.lo}°</span>
+                  <span className="weather-week-meta">{d.precip != null ? `💧 ${d.precip}%` : ''}</span>
+                  <span className="weather-week-meta">{d.wind != null ? `Wind ${d.wind} mph` : ''}</span>
+                </div>
+              ))}
+            </div>
+            <h3 className="weather-hours-title">Next hours</h3>
+            <div className="weather-modal-hours">
+              {wx.hours.map((h) => (
+                <span key={h.label} className="weather-slot">
+                  <span>{h.label}</span><span aria-hidden="true">{weatherGlyph(h.code)}</span>
+                  <strong>{h.temp}°</strong>
+                  {h.precip != null && <small>💧{h.precip}%</small>}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 

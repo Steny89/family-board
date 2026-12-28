@@ -785,3 +785,27 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
   .header-row-controls { flex-direction: column; align-items: flex-start; }
   .wall-controls { margin-left: 0; }
 }
+
+/* Weather panel is a button opening the weekly forecast modal. */
+.weather-button { appearance: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.weather-button:hover { border-color: rgba(94,234,212,.45); }
+.weather-button:focus-visible { outline: 2px solid rgba(94,234,212,.7); outline-offset: 2px; }
+.weather-modal { width: min(680px, 96vw); }
+.weather-week { display: flex; flex-direction: column; }
+.weather-week-row {
+  display: grid; grid-template-columns: 1.3fr 1.4fr .8fr .7fr 1fr; align-items: center; gap: 10px;
+  padding: 11px 6px; border-bottom: 1px solid var(--border); font-size: 15px;
+}
+.weather-week-row:last-child { border-bottom: 0; }
+.weather-week-day { display: flex; flex-direction: column; }
+.weather-week-day small, .weather-week-meta { color: var(--muted); font-size: 13px; }
+.weather-week-cond span[aria-hidden] { color: #fcd34d; font-size: 19px; }
+.weather-week-temps { white-space: nowrap; }
+.weather-hours-title { font-size: 15px; color: var(--muted); }
+.weather-modal-hours { display: flex; gap: 18px; flex-wrap: wrap; }
+.weather-modal-hours .weather-slot { font-size: 13px; }
+.weather-modal-hours .weather-slot span[aria-hidden] { font-size: 20px; color: #fcd34d; }
+@media (max-width: 560px) {
+  .weather-week-row { grid-template-columns: 1.2fr 1.2fr .8fr .6fr; }
+  .weather-week-row .weather-week-meta:last-child { display: none; }
+}
