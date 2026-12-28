@@ -316,8 +316,10 @@ export default function App() {
     return () => { client.removeChannel(channel); };
   }, [householdId, loadBoard, loadCalendar]);
 
-  // Check for a newer build on load, every 5 minutes, and whenever the
+  // Check for a newer build on load, every 60 seconds, and whenever the
   // app comes back to the foreground (wall tablet waking / reopening).
+  // version.json is fetched cache-busted + no-store; GitHub Pages CDN
+  // propagation (~1-2 min after a deploy) is the remaining lag.
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
@@ -325,31 +327,53 @@ export default function App() {
         const res = await fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const data = (await res.json()) as { buildId?: string };
-        if (!cancelled && data.buildId && data.buildId !== BUNDLED_BUILD_ID) {
+        if (cancelled || !data.buildId) return;
+        if (data.buildId === BUNDLED_BUILD_ID) {
+          sessionStorage.removeItem('fb-update-tried');
+          setUpdateBuildId(null);
+        } else {
           setUpdateBuildId(data.buildId);
         }
       } catch { /* offline / dev server without version.json: stay quiet */ }
     };
     check();
-    const t = setInterval(check, 5 * 60 * 1000);
+    const t = setInterval(check, 60 * 1000);
     const onVisible = () => { if (document.visibilityState === 'visible') check(); };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', check);
+    window.addEventListener('pageshow', check);
+    window.addEventListener('online', check);
     return () => {
       cancelled = true;
       clearInterval(t);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', check);
+      window.removeEventListener('pageshow', check);
+      window.removeEventListener('online', check);
     };
   }, []);
 
-  // Newer build + nobody mid-edit: reload once automatically (the wall
-  // tablet should never sit on a stale build). If that reload somehow
-  // still lands on the old shell, don't loop — the banner below takes over.
+  // Newer build + nobody mid-edit: reload automatically (the wall tablet
+  // should never sit on a stale build). GitHub Pages' CDN can serve the
+  // old index.html for a bit after version.json flips, so a reload that
+  // lands on the old shell retries with backoff (max 5 tries per build,
+  // >=20s apart) instead of giving up after one attempt — that one-shot
+  // guard was why updates took a few manual refreshes. After 5 tries the
+  // banner below takes over.
   useEffect(() => {
     if (!updateBuildId || editing || calendarOpen) return;
-    if (sessionStorage.getItem('fb-update-tried') === updateBuildId) return;
-    sessionStorage.setItem('fb-update-tried', updateBuildId);
+    let tried: { id: string; count: number; at: number } | null = null;
+    try { tried = JSON.parse(sessionStorage.getItem('fb-update-tried') ?? 'null'); } catch { /* legacy plain-string value */ }
+    if (tried?.id === updateBuildId) {
+      if (tried.count >= 5) return;
+      const wait = Math.max(0, 20_000 - (Date.now() - tried.at));
+      const timer = setTimeout(() => {
+        sessionStorage.setItem('fb-update-tried', JSON.stringify({ id: updateBuildId, count: tried!.count + 1, at: Date.now() }));
+        hardRefresh();
+      }, wait);
+      return () => clearTimeout(timer);
+    }
+    sessionStorage.setItem('fb-update-tried', JSON.stringify({ id: updateBuildId, count: 1, at: Date.now() }));
     hardRefresh();
   }, [updateBuildId, editing, calendarOpen]);
 
