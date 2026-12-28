@@ -77,6 +77,28 @@ body {
 .weather-hours, .weather-days { display: flex; gap: 10px; padding-left: 14px; border-left: 1px solid var(--border); }
 .weather-slot { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11.5px; color: var(--muted); min-width: 34px; }
 .weather-slot strong { color: var(--text); font-size: 12.5px; }
+/* Wide laptop: capped, taller panel aligned with the title block;
+   even sections and real breathing room around the clock. */
+@media (min-width: 1281px) {
+  .header-row-top { grid-template-columns: minmax(300px, 1fr) auto minmax(560px, 620px); column-gap: clamp(36px, 4vw, 72px); align-items: start; }
+  .header-row-top .brand { padding-top: 6px; }
+  .header-row-top .clock { padding-top: 4px; }
+  .weather-panel {
+    width: 100%; max-width: 620px; min-height: 92px;
+    display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 0;
+    padding: 14px 20px; align-items: center;
+  }
+  .weather-now { gap: 12px; padding-right: 18px; }
+  .weather-glyph { font-size: 38px; }
+  .weather-temp { font-size: 40px; }
+  .weather-meta { font-size: 13.5px; gap: 3px; }
+  .weather-meta strong { font-size: 14.5px; }
+  .weather-hours, .weather-days { justify-content: space-between; gap: 6px; padding: 2px 4px 2px 18px; height: 100%; align-items: center; }
+  .weather-slot { flex: 1; min-width: 0; font-size: 13px; gap: 3px; }
+  .weather-slot span[aria-hidden] { font-size: 19px; line-height: 1.1; }
+  .weather-slot strong { font-size: 14.5px; }
+  .weather-loading { width: 100%; }
+}
 @media (max-width: 1280px) { .weather-days { display: none; } }
 @media (max-width: 1080px) { .weather-hours, .weather-wind { display: none; } .weather-panel { gap: 8px; padding: 6px 12px; min-height: 56px; } .weather-temp { font-size: 28px; } }
 @media (max-width: 760px) { .weather-panel { display: none; } }
