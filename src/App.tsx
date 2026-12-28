@@ -694,6 +694,7 @@ export default function App() {
   return (
     <div className="shell">
       <header className="header">
+        <div className="header-row header-row-top">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">⌂</div>
           <div>
@@ -713,6 +714,8 @@ export default function App() {
         >
           📅 {view === 'calendar' ? 'Board' : 'Calendar'}
         </button>
+        </div>
+        <div className="header-row header-row-controls">
         <div className="posting" role="group" aria-label="Show tasks for">
           <span className="posting-label">Show:</span>
           <button
@@ -737,7 +740,7 @@ export default function App() {
           ))}
         </div>
         {wallControls && (
-          <>
+          <div className="wall-controls">
           <button
             type="button"
             className="ghost-button"
@@ -767,8 +770,9 @@ export default function App() {
           >
             ↻ Refresh
           </button>
-          </>
+          </div>
         )}
+        </div>
       </header>
 
       {showIosHint && (
