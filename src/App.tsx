@@ -739,39 +739,6 @@ export default function App() {
             </button>
           ))}
         </div>
-        {wallControls && (
-          <div className="wall-controls">
-          <button
-            type="button"
-            className="ghost-button"
-            aria-pressed={wakeEnabled}
-            title={
-              wakeStatus === 'unsupported'
-                ? 'Wake lock not supported in this browser — set iPad Settings → Display & Brightness → Auto-Lock to Never (while plugged in) to keep the screen on'
-                : wakeStatus === 'denied'
-                  ? 'Wake lock was denied — check battery saver settings, or set Auto-Lock to Never while plugged in'
-                  : 'Keep this screen on while the board is open'
-            }
-            onClick={() => setWakeEnabled(!wakeEnabled)}
-          >
-            <span className={`wake-dot${wakeStatus === 'active' ? ' wake-dot-on' : ''}`} aria-hidden="true" />
-            Stay awake{wakeStatus === 'unsupported' ? ' (unsupported)' : wakeEnabled ? ': on' : ': off'}
-          </button>
-          {fullscreenSupported() && !standalone && (
-            <button type="button" className="ghost-button" onClick={toggleFullscreen}>
-              {isFullscreen ? 'Exit full screen' : 'Full screen'}
-            </button>
-          )}
-          <button
-            type="button"
-            className="ghost-button"
-            title="Reload the board and pick up the latest version"
-            onClick={hardRefresh}
-          >
-            ↻ Refresh
-          </button>
-          </div>
-        )}
         </div>
       </header>
 
@@ -948,6 +915,39 @@ export default function App() {
 
       <footer className="footer">
         <span className="footer-signed-in">Signed in as {session.user.email} · updates live</span>
+        {wallControls && (
+          <div className="wall-controls">
+          <button
+            type="button"
+            className="ghost-button"
+            aria-pressed={wakeEnabled}
+            title={
+              wakeStatus === 'unsupported'
+                ? 'Wake lock not supported in this browser — set iPad Settings → Display & Brightness → Auto-Lock to Never (while plugged in) to keep the screen on'
+                : wakeStatus === 'denied'
+                  ? 'Wake lock was denied — check battery saver settings, or set Auto-Lock to Never while plugged in'
+                  : 'Keep this screen on while the board is open'
+            }
+            onClick={() => setWakeEnabled(!wakeEnabled)}
+          >
+            <span className={`wake-dot${wakeStatus === 'active' ? ' wake-dot-on' : ''}`} aria-hidden="true" />
+            Stay awake{wakeStatus === 'unsupported' ? ' (unsupported)' : wakeEnabled ? ': on' : ': off'}
+          </button>
+          {fullscreenSupported() && !standalone && (
+            <button type="button" className="ghost-button" onClick={toggleFullscreen}>
+              {isFullscreen ? 'Exit full screen' : 'Full screen'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="ghost-button"
+            title="Reload the board and pick up the latest version"
+            onClick={hardRefresh}
+          >
+            ↻ Refresh
+          </button>
+          </div>
+        )}
         <button
           type="button"
           className="sign-out-button"
