@@ -11,6 +11,12 @@ Dark, login-locked, posting-as picker (Jesse / Kristen / Sereane — Sereane has
 Every push to `main` runs `.github/workflows/deploy.yml`: install, build, publish to GitHub Pages.
 Push = deploy. No manual steps.
 
+**Versioning:** bump the minor in the `VERSION` file on every deploy
+(1.2.0 → 1.3.0 → …). The footer and `version.json` show it as
+`v1.2`, `v1.3`, … so any device can be checked at a glance; same
+version everywhere = current. Self-update detection uses the separate
+per-build `buildId` in `version.json`, not the version number.
+
 ## One-time setup
 
 ### 1. Enable GitHub Pages (Jesse, once)

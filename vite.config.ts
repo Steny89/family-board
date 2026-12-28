@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { deflateSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
 
 // PWA icons are generated at build time as PNGs (192/512 + apple-touch 180)
 // so no binary files live in the repo. Pixel-drawn to match public/icon.svg:
@@ -97,17 +98,15 @@ function pwaIcons(): Plugin {
 // cache-busted) and reloads itself when a newer build is live.
 const BUILD_DATE = new Date();
 const BUILD_ID = `${process.env.GITHUB_SHA?.slice(0, 8) ?? 'local'}-${BUILD_DATE.getTime().toString(36)}`;
-// Human-readable version shown in the footer, in household time so it
-// reads like the clock on the wall: v2026.12.27-2110.
+// Human-readable version shown in the footer: semver from the VERSION
+// file in the repo root, displayed as v<major>.<minor> (v1.2, v1.3, …).
+// Bump the minor in VERSION on every deploy so the footer tells Jesse
+// at a glance whether a device is current. BUILD_ID above stays the
+// self-update comparison key; this is display only.
 const BUILD_VERSION = (() => {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/Chicago',
-      year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    }).formatToParts(BUILD_DATE).map((p) => [p.type, p.value]),
-  );
-  return `v${parts.year}.${parts.month}.${parts.day}-${parts.hour}${parts.minute}`;
+  const raw = readFileSync(new URL('./VERSION', import.meta.url), 'utf8').trim();
+  const [major = '1', minor = '0'] = raw.replace(/^v/, '').split('.');
+  return `v${major}.${minor}`;
 })();
 function versionFile(): Plugin {
   return {
