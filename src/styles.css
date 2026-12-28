@@ -106,11 +106,13 @@ body {
    not in the header. */
 .add-task-row {
   flex: none;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
 }
-.add-task-button { width: 100%; }
+.add-task-button { flex: 0 1 calc((100% - 48px) / 5); min-width: 180px; }
+.add-task-row .posting { margin-left: auto; justify-content: flex-end; }
 
 .board {
   flex: 1;

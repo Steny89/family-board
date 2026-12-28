@@ -704,6 +704,32 @@ export default function App() {
         (PRIORITY_RANK[a.priority ?? 'medium'] - PRIORITY_RANK[b.priority ?? 'medium']) ||
         (a.sort_order - b.sort_order));
 
+  const showFilterRow = (
+        <div className="posting" role="group" aria-label="Show tasks for">
+          <span className="posting-label">Show:</span>
+          <button
+            type="button"
+            className={`chip${showFilter === 'all' ? ' chip-active' : ''}`}
+            aria-pressed={showFilter === 'all'}
+            onClick={() => setShowFilter('all')}
+          >
+            All
+          </button>
+          {people.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`chip${showFilter === m.id ? ' chip-active' : ''}`}
+              aria-pressed={showFilter === m.id}
+              onClick={() => setShowFilter(m.id)}
+            >
+              <span className="avatar" style={{ background: m.color }} aria-hidden="true">{m.display_name[0]}</span>
+              {m.display_name}
+            </button>
+          ))}
+        </div>
+  );
+
   return (
     <div className="shell">
       <header className="header">
@@ -734,31 +760,6 @@ export default function App() {
         >
           📅 Calendar
         </button>
-        </div>
-        <div className="header-row header-row-controls">
-        <div className="posting" role="group" aria-label="Show tasks for">
-          <span className="posting-label">Show:</span>
-          <button
-            type="button"
-            className={`chip${showFilter === 'all' ? ' chip-active' : ''}`}
-            aria-pressed={showFilter === 'all'}
-            onClick={() => setShowFilter('all')}
-          >
-            All
-          </button>
-          {people.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`chip${showFilter === m.id ? ' chip-active' : ''}`}
-              aria-pressed={showFilter === m.id}
-              onClick={() => setShowFilter(m.id)}
-            >
-              <span className="avatar" style={{ background: m.color }} aria-hidden="true">{m.display_name[0]}</span>
-              {m.display_name}
-            </button>
-          ))}
-        </div>
         </div>
       </header>
 
@@ -814,6 +815,7 @@ export default function App() {
         <button type="button" className="add-button add-task-button" onClick={() => setEditing('new')}>
           + Add task
         </button>
+        {showFilterRow}
       </div>
 
       <DndContext
