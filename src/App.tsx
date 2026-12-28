@@ -1073,7 +1073,7 @@ export default function App() {
                 );
                 const count = commentCount.get(item.id) ?? 0;
                 return (
-                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} onOpen={() => setEditing(item)}>
+                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} dragDisabled={phoneWidth} onOpen={() => setEditing(item)}>
                     <div className="card-title">
                       <span className="task-number">#{taskNumbers.get(item.id)}</span>{' '}
                       {item.title}
@@ -1553,16 +1553,18 @@ function DroppableColumn(props: {
   );
 }
 
-function DraggableCard(props: { item: Item; done?: boolean; onOpen: () => void; children: React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: props.item.id });
+function DraggableCard(props: { item: Item; done?: boolean; dragDisabled?: boolean; onOpen: () => void; children: React.ReactNode }) {
+  // Phone: no drag listeners at all, so nothing (incl. MouseSensor
+  // compatibility mouse events from touch) can claim a swipe.
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: props.item.id, disabled: props.dragDisabled });
   return (
     <article
       ref={setNodeRef}
       className={`card${props.done ? ' card-done' : ''}${isDragging ? ' card-dragging' : ''}`}
       title="Drag to another column, or tap to open"
       onClick={props.onOpen}
-      {...listeners}
-      {...attributes}
+      {...(props.dragDisabled ? {} : listeners)}
+      {...(props.dragDisabled ? {} : attributes)}
     >
       {props.children}
     </article>

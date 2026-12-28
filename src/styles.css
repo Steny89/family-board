@@ -171,8 +171,16 @@ body {
 .column-body {
   flex: 1;
   min-height: 0;
+  /* overflow-x must be explicit: with only overflow-y:auto, the
+     computed overflow-x becomes auto too, making this a horizontal
+     scroll container that captures sideways swipes; combined with
+     overscroll-behavior:contain it never chained them to .board,
+     so phone swipes starting on a column/card did nothing (v1.6).
+     Hidden + y-only contain lets pan-x chain to the board. */
+  overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
+  overscroll-behavior-x: auto;
   padding: 2px 3px 4px;
   scrollbar-width: thin;
   scrollbar-color: rgba(94, 234, 212, 0.35) transparent;
@@ -263,7 +271,9 @@ body {
   /* pan-x too: horizontal swipes starting on cards must scroll the
      board sideways, not get swallowed (was pan-y only). Drag still
      needs the 250ms hold, so no conflict. */
-  .column-body { touch-action: pan-x pan-y; }
+  .column-body, .column, .card { touch-action: pan-x pan-y; }
+  .board { width: 100%; min-width: 0; }
+  .column { min-width: 0; }
   .posting { margin-left: 0; }
 }
 
