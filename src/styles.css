@@ -247,12 +247,23 @@ body {
   .footer-signed-in { text-align: left; padding-left: 0; }
   .board {
     display: flex; overflow-x: auto; overflow-y: hidden;
-    scroll-snap-type: x mandatory;
+    /* Proximity (not mandatory) so a swipe glides with momentum and
+       settles near a column instead of fighting the finger. */
+    scroll-snap-type: x proximity;
+    scroll-padding-left: 2px;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
     padding-bottom: 6px;
     -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
   }
-  .column { flex: 0 0 84vw; scroll-snap-align: start; }
-  .column-body { touch-action: pan-y; }
+  .board::-webkit-scrollbar { display: none; }
+  /* 82vw leaves a clear peek of the next column as a swipe hint. */
+  .column { flex: 0 0 82vw; scroll-snap-align: start; }
+  /* pan-x too: horizontal swipes starting on cards must scroll the
+     board sideways, not get swallowed (was pan-y only). Drag still
+     needs the 250ms hold, so no conflict. */
+  .column-body { touch-action: pan-x pan-y; }
   .posting { margin-left: 0; }
 }
 
@@ -806,13 +817,19 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 10px; row-gap: 8px; align-items: center;
   }
-  .brand { gap: 10px; min-width: 0; }
+  /* Brand gets its own full-width row so title/tagline never run
+     under the weather pill (installed-phone screenshot). */
+  .header-row-top .brand {
+    grid-column: 1 / -1; grid-row: 1; order: 1;
+    gap: 10px; min-width: 0;
+  }
   .brand-mark { width: 44px; height: 44px; border-radius: 13px; }
   .brand h1 { font-size: 25px; white-space: nowrap; }
   .brand p { font-size: 12.5px; white-space: nowrap; }
-  /* Weather pill visible on phone, compact, top-right of brand. */
+  /* Weather pill below the brand, right of the clock. */
   .weather-panel {
-    display: flex; justify-self: end; min-height: 48px;
+    display: flex; grid-column: 2; grid-row: 2; order: 3;
+    justify-self: end; align-self: center; min-height: 48px;
     padding: 5px 10px; border-radius: 15px; gap: 6px;
   }
   .weather-loading { width: 118px; }
@@ -821,9 +838,9 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
   .weather-temp { font-size: 22px; }
   .weather-meta { font-size: 10.5px; }
   .weather-meta strong { font-size: 11.5px; }
-  /* Clock under brand, left aligned, tighter. */
+  /* Clock under brand, left aligned, weather pill to its right. */
   .header-row-top .clock {
-    grid-column: 1 / -1; order: 3; justify-self: start;
+    grid-column: 1; grid-row: 2; order: 2; justify-self: start;
     align-items: flex-start; text-align: left; padding: 0 2px;
   }
   .clock-date { font-size: 13px; }
@@ -855,5 +872,5 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
   }
   .footer-version { white-space: nowrap; }
   .sign-out-button { font-size: 12.5px; }
-  .column { flex-basis: 86vw; }
+  .column { flex-basis: 82vw; }
 }
