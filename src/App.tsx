@@ -33,7 +33,7 @@ const COLUMNS: { id: ItemStatus; label: string; short: string; accent: string }[
 const TIMEZONE = 'America/Chicago';
 // Apps Script web app: public trigger only — calling it syncs the Google
 // Family calendar to the board and returns counts, no event data/key.
-const APPS_SCRIPT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbwY3zVv5sVh3xJd4K0d5j8YvGzE4E3i8T0h7Y6y9s8yP1nR4mK2vB7sH3wX9qZ5tR8c/exec';
+const APPS_SCRIPT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbyYziVtVKW5FxKw2DgzXijNDZDf8aUmVkKDvNjajC4SALaYQYlqtF9KLfKehC38eGf8hg/exec';
 const PRIORITIES: { id: NonNullable<Item['priority']>; label: string }[] = [
   { id: 'low', label: 'Low' },
   { id: 'medium', label: 'Medium' },

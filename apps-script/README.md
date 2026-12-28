@@ -37,8 +37,10 @@ first as a fallback for Muse's daily backup push.
 
 The URL is a public trigger only: it syncs and returns counts
 (`{ok, upserted, pruned, last_synced_at}`) — no event data, no key.
+Current verified deployment URL (curl-tested 2026-12-27, synced 31):
+`https://script.google.com/macros/s/AKfycbyYziVtVKW5FxKw2DgzXijNDZDf8aUmVkKDvNjajC4SALaYQYlqtF9KLfKehC38eGf8hg/exec`
 If the deployment is ever recreated, update `APPS_SCRIPT_SYNC_URL`
-in `src/App.tsx`.
+in `src/App.tsx` and the URL above.
 
 ## How it maps to board-api
 
