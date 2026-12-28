@@ -60,6 +60,12 @@ body {
 .brand p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 
 .clock { display: flex; flex-direction: column; margin-left: 8px; }
+.clock-button {
+  appearance: none; background: transparent; border: 0; padding: 4px 10px;
+  color: inherit; font: inherit; cursor: pointer; border-radius: 16px;
+}
+.clock-button:hover { background: rgba(45, 212, 191, 0.08); }
+.clock-button:focus-visible { outline: 2px solid rgba(45, 212, 191, 0.8); outline-offset: 2px; }
 .clock-date { color: var(--muted); font-size: 15px; }
 .clock-time { font-size: clamp(30px, 4vw, 44px); font-weight: 800; line-height: 1.05; }
 

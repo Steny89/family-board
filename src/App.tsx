@@ -715,10 +715,17 @@ export default function App() {
             <p>Everyone on the same page</p>
           </div>
         </div>
-        <div className="clock">
+        <button
+          type="button"
+          className="clock clock-button"
+          aria-haspopup="dialog"
+          aria-label={`Open calendar — ${dateLabel}, ${timeLabel}`}
+          title="Open calendar"
+          onClick={() => setCalendarOpen(true)}
+        >
           <span className="clock-date">{dateLabel}</span>
           <span className="clock-time">{timeLabel}</span>
-        </div>
+        </button>
         <button
           type="button"
           className="ghost-button calendar-toggle"
