@@ -388,12 +388,15 @@ export default function App() {
   // (<=900px, where columns swipe sideways) touch drag is OFF entirely:
   // dnd-kit's TouchSensor preventDefaults touchmove, so a swipe starting
   // on a card never scrolled the board (Jesse, v1.5). Tap opens the task;
-  // the Status dropdown in the modal moves it.
+  // the Status dropdown in the modal moves it. Phone landscape can clear
+  // 900px wide, so it matches the landscape CSS breakpoint too.
+  const phoneQuery =
+    '(max-width: 900px), (orientation: landscape) and (max-width: 950px) and (max-height: 500px)';
   const [phoneWidth, setPhoneWidth] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches,
+    () => typeof window !== 'undefined' && window.matchMedia(phoneQuery).matches,
   );
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 900px)');
+    const mq = window.matchMedia(phoneQuery);
     const onChange = () => setPhoneWidth(mq.matches);
     onChange();
     mq.addEventListener('change', onChange);
