@@ -158,6 +158,128 @@ const eventWhen = (ev: CalendarEvent): string => {
     : `${nice(startDay)} ${zoneTime(ev.start_at)} – ${nice(endDay)} ${zoneTime(ev.end_at)}`;
 };
 
+
+// Brand mark: Jesse (teal), Kristen (pink), Sereane (purple) as three
+// interlocking board columns with heads — the family, not a generic house.
+function BrandMark() {
+  return (
+    <svg viewBox="0 0 512 512" role="img" aria-label="Family Board">
+      <defs>
+        <linearGradient id="fb-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#0b2a3d" />
+          <stop offset="1" stopColor="#071521" />
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="112" fill="url(#fb-bg)" />
+      <path d="M118 196 Q256 84 394 196" fill="none" stroke="#eef7f5" strokeWidth="26" strokeLinecap="round" opacity="0.92" />
+      <circle cx="150" cy="218" r="34" fill="#2dd4bf" />
+      <circle cx="256" cy="176" r="38" fill="#f472b6" />
+      <circle cx="362" cy="218" r="34" fill="#a78bfa" />
+      <rect x="112" y="268" width="76" height="132" rx="34" fill="#2dd4bf" />
+      <rect x="218" y="228" width="76" height="172" rx="34" fill="#f472b6" />
+      <rect x="324" y="268" width="76" height="132" rx="34" fill="#a78bfa" />
+      <rect x="132" y="300" width="36" height="14" rx="7" fill="#071521" opacity="0.55" />
+      <rect x="238" y="268" width="36" height="14" rx="7" fill="#071521" opacity="0.55" />
+      <rect x="344" y="300" width="36" height="14" rx="7" fill="#071521" opacity="0.55" />
+    </svg>
+  );
+}
+
+// ---- weather (Carlton, MN via Open-Meteo, no key) -----------------------
+type WeatherData = {
+  temp: number; code: number; isDay: boolean; wind: number;
+  hi: number; lo: number;
+  hours: { label: string; temp: number; code: number }[];
+  days: { label: string; hi: number; lo: number; code: number }[];
+};
+const weatherLabel = (code: number): string =>
+  code === 0 ? 'Clear' : code <= 2 ? 'Mostly sunny' : code === 3 ? 'Cloudy'
+  : code === 45 || code === 48 ? 'Foggy'
+  : code >= 51 && code <= 57 ? 'Drizzle'
+  : code >= 61 && code <= 67 ? 'Rain'
+  : code >= 71 && code <= 77 ? 'Snow'
+  : code >= 80 && code <= 82 ? 'Showers'
+  : code === 85 || code === 86 ? 'Snow showers'
+  : code >= 95 ? 'Thunderstorms' : '—';
+const weatherGlyph = (code: number, isDay = true): string =>
+  code === 0 ? (isDay ? '☀' : '☾') : code <= 2 ? '⛅' : code === 3 ? '☁'
+  : code === 45 || code === 48 ? '≋'
+  : (code >= 71 && code <= 77) || code === 85 || code === 86 ? '❄'
+  : code >= 95 ? '⛈' : '☂';
+
+function WeatherPanel() {
+  const [wx, setWx] = useState<WeatherData | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const url = 'https://api.open-meteo.com/v1/forecast?latitude=46.66&longitude=-92.52'
+          + '&current=temperature_2m,weather_code,is_day,wind_speed_10m'
+          + '&hourly=temperature_2m,weather_code'
+          + '&daily=weather_code,temperature_2m_max,temperature_2m_min'
+          + '&temperature_unit=fahrenheit&wind_speed_unit=mph'
+          + '&timezone=America%2FChicago&forecast_days=4';
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(String(res.status));
+        const d = await res.json();
+        const nowIso: string = d.current.time;
+        const startIdx = Math.max(0, (d.hourly.time as string[]).findIndex((t) => t >= nowIso));
+        const hours = [0, 3, 6, 9].map((off) => {
+          const i = Math.min(startIdx + off, d.hourly.time.length - 1);
+          const label = new Date(d.hourly.time[i]).toLocaleTimeString('en-US', { hour: 'numeric' });
+          return { label, temp: Math.round(d.hourly.temperature_2m[i]), code: d.hourly.weather_code[i] };
+        });
+        const days = [1, 2, 3].map((i) => ({
+          label: new Date(`${d.daily.time[i]}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' }),
+          hi: Math.round(d.daily.temperature_2m_max[i]),
+          lo: Math.round(d.daily.temperature_2m_min[i]),
+          code: d.daily.weather_code[i],
+        }));
+        if (!alive) return;
+        setWx({
+          temp: Math.round(d.current.temperature_2m), code: d.current.weather_code,
+          isDay: d.current.is_day === 1, wind: Math.round(d.current.wind_speed_10m),
+          hi: Math.round(d.daily.temperature_2m_max[0]), lo: Math.round(d.daily.temperature_2m_min[0]),
+          hours, days,
+        });
+        setFailed(false);
+      } catch { if (alive) setFailed(true); }
+    };
+    load();
+    const t = setInterval(load, 30 * 60 * 1000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  if (!wx) return failed ? null : <div className="weather-panel weather-loading" aria-hidden="true" />;
+  return (
+    <section className="weather-panel" aria-label={`Carlton weather: ${wx.temp} degrees, ${weatherLabel(wx.code)}`}>
+      <div className="weather-now">
+        <span className="weather-glyph" aria-hidden="true">{weatherGlyph(wx.code, wx.isDay)}</span>
+        <span className="weather-temp">{wx.temp}°</span>
+        <span className="weather-meta">
+          <strong>Carlton</strong>
+          <span>{weatherLabel(wx.code)} · H {wx.hi}° L {wx.lo}°</span>
+          <span className="weather-wind">Wind {wx.wind} mph</span>
+        </span>
+      </div>
+      <div className="weather-hours">
+        {wx.hours.map((h) => (
+          <span key={h.label} className="weather-slot">
+            <span>{h.label}</span><span aria-hidden="true">{weatherGlyph(h.code)}</span><strong>{h.temp}°</strong>
+          </span>
+        ))}
+      </div>
+      <div className="weather-days">
+        {wx.days.map((d) => (
+          <span key={d.label} className="weather-slot">
+            <span>{d.label}</span><span aria-hidden="true">{weatherGlyph(d.code)}</span><strong>{d.hi}°/{d.lo}°</strong>
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function useClock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -759,10 +881,10 @@ export default function App() {
       <header className="header">
         <div className="header-row header-row-top">
         <div className="brand">
-          <div className="brand-mark" aria-hidden="true">⌂</div>
+          <div className="brand-mark" aria-hidden="true"><BrandMark /></div>
           <div>
             <h1>Family Board</h1>
-            <p>Everyone on the same page</p>
+            <p>One board. Zero forgotten.</p>
           </div>
         </div>
         <button
@@ -776,7 +898,7 @@ export default function App() {
           <span className="clock-date">{dateLabel}</span>
           <span className="clock-time">{timeLabel}</span>
         </button>
-        <div aria-hidden="true" />
+        <WeatherPanel />
         </div>
       </header>
 
@@ -1365,10 +1487,10 @@ function Header({ dateLabel, timeLabel }: { dateLabel: string; timeLabel: string
   return (
     <header className="header">
       <div className="brand">
-        <div className="brand-mark" aria-hidden="true">⌂</div>
+        <div className="brand-mark" aria-hidden="true"><BrandMark /></div>
         <div>
           <h1>Family Board</h1>
-          <p>Everyone on the same page</p>
+          <p>One board. Zero forgotten.</p>
         </div>
       </div>
       <div className="clock">

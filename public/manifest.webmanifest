@@ -1,7 +1,7 @@
 {
   "name": "Family Board",
   "short_name": "Family Board",
-  "description": "Everyone on the same page — the family to-do board.",
+  "description": "One board. Zero forgotten. — the Stenstrom family board.",
   "start_url": ".",
   "scope": ".",
   "display": "fullscreen",

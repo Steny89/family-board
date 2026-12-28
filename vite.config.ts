@@ -3,8 +3,8 @@ import react from '@vitejs/plugin-react';
 import { deflateSync } from 'node:zlib';
 
 // PWA icons are generated at build time as PNGs (192/512 + apple-touch 180)
-// so no binary files live in the repo. Simple pixel-drawn house + columns,
-// matching public/icon.svg.
+// so no binary files live in the repo. Pixel-drawn to match public/icon.svg:
+// Jesse/Kristen/Sereane as three interlocking columns under one roofline arc.
 const CRC_TABLE = (() => {
   const t = new Int32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -37,20 +37,35 @@ function inRounded(x: number, y: number, x0: number, y0: number, x1: number, y1:
 function iconPng(size: number): Buffer {
   const u = size / 512;
   const raw = Buffer.alloc(size * (size * 4 + 1));
-  const navy: RGB = [7, 21, 33], teal: RGB = [13, 148, 136], blue: RGB = [37, 99, 235];
+  const navy: RGB = [7, 21, 33], deep: RGB = [11, 42, 61];
   const white: RGB = [238, 247, 245];
-  const bars: [number, RGB][] = [[196, [45, 212, 191]], [239, [96, 165, 250]], [282, [192, 132, 252]]];
+  const people: { cx: number; headY: number; headR: number; colY: number; c: RGB }[] = [
+    { cx: 150, headY: 218, headR: 34, colY: 268, c: [45, 212, 191] },   // Jesse teal
+    { cx: 256, headY: 176, headR: 38, colY: 228, c: [244, 114, 182] },  // Kristen pink
+    { cx: 362, headY: 218, headR: 34, colY: 268, c: [167, 139, 250] },  // Sereane purple
+  ];
+  // Roofline arc: quadratic bezier (118,196) ctrl (256,84) (394,196),
+  // sampled so distance-to-arc can be tested per pixel.
+  const arc: [number, number][] = [];
+  for (let i = 0; i <= 80; i++) {
+    const t = i / 80, a = (1 - t) ** 2, b = 2 * (1 - t) * t, c2 = t ** 2;
+    arc.push([a * 118 + b * 256 + c2 * 394, a * 196 + b * 84 + c2 * 196]);
+  }
   for (let y = 0; y < size; y++) {
     const row = y * (size * 4 + 1);
     for (let x = 0; x < size; x++) {
       const px = x / u, py = y / u;
-      let c: RGB = navy;
-      if (inRounded(px, py, 56, 56, 456, 456, 88)) c = mix(teal, blue, (px + py) / 1024);
-      // house silhouette
-      const roof = py >= 128 && py <= 240 && Math.abs(px - 256) <= (py - 128) * (128 / 112);
-      const walls = px >= 160 && px <= 352 && py >= 240 && py <= 384;
-      if (roof || walls) c = white;
-      for (const [bx, bc] of bars) if (inRounded(px, py, bx, 272, bx + 34, 354, 10)) c = bc;
+      let c: RGB = mix(deep, navy, (px + py) / 1024);
+      for (const [ax, ay] of arc) {
+        if ((px - ax) ** 2 + (py - ay) ** 2 <= 13 ** 2) { c = white; break; }
+      }
+      for (const person of people) {
+        if ((px - person.cx) ** 2 + (py - person.headY) ** 2 <= person.headR ** 2) c = person.c;
+        if (inRounded(px, py, person.cx - 38, person.colY, person.cx + 38, 400, 34)) c = person.c;
+        if (inRounded(px, py, person.cx - 18, person.colY + 32, person.cx + 18, person.colY + 46, 7)) {
+          c = mix(c, navy, 0.55);
+        }
+      }
       const o = row + 1 + x * 4;
       raw[o] = c[0]; raw[o + 1] = c[1]; raw[o + 2] = c[2]; raw[o + 3] = 255;
     }

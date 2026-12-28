@@ -51,13 +51,35 @@ body {
 
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand-mark {
-  width: 52px; height: 52px; border-radius: 16px;
-  display: grid; place-items: center; font-size: 28px;
-  background: linear-gradient(135deg, #14b8a6, #2563eb);
-  box-shadow: var(--btn-shadow);
+  width: 54px; height: 54px; border-radius: 16px; flex: none;
+  box-shadow: var(--btn-shadow); overflow: hidden;
 }
+.brand-mark svg { display: block; width: 100%; height: 100%; }
 .brand h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); letter-spacing: -0.02em; }
 .brand p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+
+
+/* Weather panel fills the wide-screen top-right dead space; compact on
+   iPad widths, hidden on phones so the header stays clean. */
+.weather-panel {
+  justify-self: end; display: flex; align-items: center; gap: 16px;
+  padding: 8px 14px; border-radius: 18px; border: 1px solid var(--border);
+  background: var(--panel); backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 4px 14px rgba(0,0,0,.28);
+  min-height: 64px;
+}
+.weather-loading { width: 220px; opacity: .35; }
+.weather-now { display: flex; align-items: center; gap: 8px; }
+.weather-glyph { font-size: 30px; line-height: 1; color: #fcd34d; }
+.weather-temp { font-size: 34px; font-weight: 800; line-height: 1; }
+.weather-meta { display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.weather-meta strong { color: var(--text); font-size: 13px; }
+.weather-hours, .weather-days { display: flex; gap: 10px; padding-left: 14px; border-left: 1px solid var(--border); }
+.weather-slot { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11.5px; color: var(--muted); min-width: 34px; }
+.weather-slot strong { color: var(--text); font-size: 12.5px; }
+@media (max-width: 1280px) { .weather-days { display: none; } }
+@media (max-width: 1080px) { .weather-hours, .weather-wind { display: none; } .weather-panel { gap: 8px; padding: 6px 12px; min-height: 56px; } .weather-temp { font-size: 28px; } }
+@media (max-width: 760px) { .weather-panel { display: none; } }
 
 .clock { display: flex; flex-direction: column; margin-left: 8px; }
 .clock-button {
