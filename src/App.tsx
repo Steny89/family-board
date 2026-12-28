@@ -189,12 +189,12 @@ function BrandMark() {
 type WeatherData = {
   temp: number; code: number; isDay: boolean; wind: number;
   hi: number; lo: number;
-  hours: { label: string; temp: number; code: number; precip: number | null }[];
+  hours: { label: string; temp: number; code: number; isDay: boolean; precip: number | null }[];
   days: { label: string; hi: number; lo: number; code: number }[];
   week: { label: string; date: string; hi: number; lo: number; code: number; precip: number | null; wind: number | null }[];
 };
-const weatherLabel = (code: number): string =>
-  code === 0 ? 'Clear' : code <= 2 ? 'Mostly sunny' : code === 3 ? 'Cloudy'
+const weatherLabel = (code: number, isDay = true): string =>
+  code === 0 ? (isDay ? 'Clear' : 'Clear night') : code <= 2 ? (isDay ? 'Mostly sunny' : 'Mostly clear') : code === 3 ? 'Cloudy'
   : code === 45 || code === 48 ? 'Foggy'
   : code >= 51 && code <= 57 ? 'Drizzle'
   : code >= 61 && code <= 67 ? 'Rain'
@@ -202,11 +202,24 @@ const weatherLabel = (code: number): string =>
   : code >= 80 && code <= 82 ? 'Showers'
   : code === 85 || code === 86 ? 'Snow showers'
   : code >= 95 ? 'Thunderstorms' : '—';
-const weatherGlyph = (code: number, isDay = true): string =>
-  code === 0 ? (isDay ? '☀' : '☾') : code <= 2 ? '⛅' : code === 3 ? '☁'
-  : code === 45 || code === 48 ? '≋'
-  : (code >= 71 && code <= 77) || code === 85 || code === 86 ? '❄'
-  : code >= 95 ? '⛈' : '☂';
+// One consistent stroke-icon set (same weight/size everywhere) instead of
+// mixed text glyphs that rendered differently per condition/platform.
+function WeatherGlyph({ code, isDay = true }: { code: number; isDay?: boolean }) {
+  const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  const cloud = <path {...common} d="M7 18h9.5a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 6.6 12 3.5 3.5 0 0 0 7 18Z" />;
+  let body: React.ReactNode;
+  if (code === 0 && !isDay) body = <path {...common} d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z" />;
+  else if (code === 0) body = (<><circle {...common} cx="12" cy="12" r="4" /><path {...common} d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.5 4.5l1.8 1.8M17.7 17.7l1.8 1.8M19.5 4.5l-1.8 1.8M6.3 17.7l-1.8 1.8" /></>);
+  else if (code <= 2) body = (<>{isDay
+    ? <><circle {...common} cx="8" cy="8" r="3" /><path {...common} d="M8 2v1.6M2 8h1.6M3.8 3.8l1.1 1.1" /></>
+    : <path {...common} d="M15.5 3.5a5.5 5.5 0 1 0 5 7.2 4.5 4.5 0 0 1-5-7.2Z" />}{cloud}</>);
+  else if (code === 45 || code === 48) body = (<>{cloud}<path {...common} d="M5 21h14M8 24h8" transform="translate(0 -2.5)" /></>);
+  else if ((code >= 71 && code <= 77) || code === 85 || code === 86) body = (<>{cloud}<path {...common} d="M8.5 20.5h.01M12 22h.01M15.5 20.5h.01" strokeWidth={2.6} /></>);
+  else if (code >= 95) body = (<>{cloud}<path {...common} d="M12.5 18.5 10.8 22h3l-1.7 3" transform="translate(0 -3.5)" /></>);
+  else if (code >= 51) body = (<>{cloud}<path {...common} d="M9 20l-.8 2M13 20l-.8 2M17 20l-.8 2" transform="translate(0 -1.5)" /></>);
+  else body = cloud;
+  return (<svg className="weather-glyph-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{body}</svg>);
+}
 
 function WeatherPanel() {
   const [wx, setWx] = useState<WeatherData | null>(null);
@@ -218,7 +231,7 @@ function WeatherPanel() {
       try {
         const url = 'https://api.open-meteo.com/v1/forecast?latitude=46.66&longitude=-92.52'
           + '&current=temperature_2m,weather_code,is_day,wind_speed_10m'
-          + '&hourly=temperature_2m,weather_code,precipitation_probability'
+          + '&hourly=temperature_2m,weather_code,is_day,precipitation_probability'
           + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max'
           + '&temperature_unit=fahrenheit&wind_speed_unit=mph'
           + '&timezone=America%2FChicago&forecast_days=7';
@@ -230,7 +243,7 @@ function WeatherPanel() {
         const hours = [0, 3, 6, 9].map((off) => {
           const i = Math.min(startIdx + off, d.hourly.time.length - 1);
           const label = new Date(d.hourly.time[i]).toLocaleTimeString('en-US', { hour: 'numeric' });
-          return { label, temp: Math.round(d.hourly.temperature_2m[i]), code: d.hourly.weather_code[i], precip: d.hourly.precipitation_probability?.[i] ?? null };
+          return { label, temp: Math.round(d.hourly.temperature_2m[i]), code: d.hourly.weather_code[i], isDay: d.hourly.is_day?.[i] === 1, precip: d.hourly.precipitation_probability?.[i] ?? null };
         });
         const days = [1, 2, 3].map((i) => ({
           label: new Date(`${d.daily.time[i]}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' }),
@@ -271,28 +284,28 @@ function WeatherPanel() {
   return (
     <>
     <button type="button" className="weather-panel weather-button" aria-haspopup="dialog"
-      aria-label={`Carlton weather: ${wx.temp} degrees, ${weatherLabel(wx.code)}. Open weekly forecast`}
+      aria-label={`Carlton weather: ${wx.temp} degrees, ${weatherLabel(wx.code, wx.isDay)}. Open weekly forecast`}
       title="Weekly forecast" onClick={() => setOpen(true)}>
       <div className="weather-now">
-        <span className="weather-glyph" aria-hidden="true">{weatherGlyph(wx.code, wx.isDay)}</span>
+        <span className="weather-glyph" aria-hidden="true"><WeatherGlyph code={wx.code} isDay={wx.isDay} /></span>
         <span className="weather-temp">{wx.temp}°</span>
         <span className="weather-meta">
           <strong>Carlton</strong>
-          <span>{weatherLabel(wx.code)} · H {wx.hi}° L {wx.lo}°</span>
+          <span>{weatherLabel(wx.code, wx.isDay)} · H {wx.hi}° L {wx.lo}°</span>
           <span className="weather-wind">Wind {wx.wind} mph</span>
         </span>
       </div>
       <div className="weather-hours">
         {wx.hours.map((h) => (
           <span key={h.label} className="weather-slot">
-            <span>{h.label}</span><span aria-hidden="true">{weatherGlyph(h.code)}</span><strong>{h.temp}°</strong>
+            <span className="weather-slot-label">{h.label}</span><span aria-hidden="true"><WeatherGlyph code={h.code} isDay={h.isDay} /></span><strong>{h.temp}°</strong>
           </span>
         ))}
       </div>
       <div className="weather-days">
         {wx.days.map((d) => (
           <span key={d.label} className="weather-slot">
-            <span>{d.label}</span><span aria-hidden="true">{weatherGlyph(d.code)}</span><strong>{d.hi}°/{d.lo}°</strong>
+            <span className="weather-slot-label">{d.label}</span><span aria-hidden="true"><WeatherGlyph code={d.code} /></span><strong>{d.hi}°/{d.lo}°</strong>
           </span>
         ))}
       </div>
@@ -302,7 +315,7 @@ function WeatherPanel() {
         <div className="modal weather-modal" role="dialog" aria-modal="true" aria-label="Weekly weather, Carlton"
           onClick={(e) => e.stopPropagation()}>
           <div className="modal-header">
-            <h2>{weatherGlyph(wx.code, wx.isDay)} Carlton — {wx.temp}° {weatherLabel(wx.code)}</h2>
+            <h2><WeatherGlyph code={wx.code} isDay={wx.isDay} /> Carlton — {wx.temp}° {weatherLabel(wx.code, wx.isDay)} · Wind {wx.wind} mph</h2>
             <button type="button" className="modal-close" aria-label="Close" title="Close"
               onClick={() => setOpen(false)}>×</button>
           </div>
@@ -311,10 +324,10 @@ function WeatherPanel() {
               {wx.week.map((d) => (
                 <div key={d.date + d.label} className="weather-week-row">
                   <span className="weather-week-day"><strong>{d.label}</strong><small>{d.date}</small></span>
-                  <span className="weather-week-cond"><span aria-hidden="true">{weatherGlyph(d.code)}</span> {weatherLabel(d.code)}</span>
+                  <span className="weather-week-cond"><span aria-hidden="true"><WeatherGlyph code={d.code} /></span> {weatherLabel(d.code)}</span>
                   <span className="weather-week-temps"><strong>{d.hi}°</strong> / {d.lo}°</span>
                   <span className="weather-week-meta">{d.precip != null ? `💧 ${d.precip}%` : ''}</span>
-                  <span className="weather-week-meta">{d.wind != null ? `Wind ${d.wind} mph` : ''}</span>
+                  <span className="weather-week-meta">{d.wind != null ? `Max wind ${d.wind} mph` : ''}</span>
                 </div>
               ))}
             </div>
@@ -322,7 +335,7 @@ function WeatherPanel() {
             <div className="weather-modal-hours">
               {wx.hours.map((h) => (
                 <span key={h.label} className="weather-slot">
-                  <span>{h.label}</span><span aria-hidden="true">{weatherGlyph(h.code)}</span>
+                  <span className="weather-slot-label">{h.label}</span><span aria-hidden="true"><WeatherGlyph code={h.code} isDay={h.isDay} /></span>
                   <strong>{h.temp}°</strong>
                   {h.precip != null && <small>💧{h.precip}%</small>}
                 </span>
