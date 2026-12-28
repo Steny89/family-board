@@ -190,7 +190,6 @@ type WeatherData = {
   temp: number; code: number; isDay: boolean; wind: number;
   hi: number; lo: number;
   hours: { label: string; temp: number; code: number; isDay: boolean; precip: number | null }[];
-  days: { label: string; hi: number; lo: number; code: number }[];
   week: { label: string; date: string; hi: number; lo: number; code: number; precip: number | null; wind: number | null }[];
 };
 const weatherLabel = (code: number, isDay = true): string =>
@@ -245,12 +244,6 @@ function WeatherPanel() {
           const label = new Date(d.hourly.time[i]).toLocaleTimeString('en-US', { hour: 'numeric' });
           return { label, temp: Math.round(d.hourly.temperature_2m[i]), code: d.hourly.weather_code[i], isDay: d.hourly.is_day?.[i] === 1, precip: d.hourly.precipitation_probability?.[i] ?? null };
         });
-        const days = [1, 2, 3].map((i) => ({
-          label: new Date(`${d.daily.time[i]}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' }),
-          hi: Math.round(d.daily.temperature_2m_max[i]),
-          lo: Math.round(d.daily.temperature_2m_min[i]),
-          code: d.daily.weather_code[i],
-        }));
         const week = (d.daily.time as string[]).map((date: string, i: number) => ({
           label: i === 0 ? 'Today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' }),
           date: new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
@@ -264,7 +257,7 @@ function WeatherPanel() {
           temp: Math.round(d.current.temperature_2m), code: d.current.weather_code,
           isDay: d.current.is_day === 1, wind: Math.round(d.current.wind_speed_10m),
           hi: Math.round(d.daily.temperature_2m_max[0]), lo: Math.round(d.daily.temperature_2m_min[0]),
-          hours, days, week,
+          hours, week,
         });
         setFailed(false);
       } catch { if (alive) setFailed(true); }
@@ -292,22 +285,7 @@ function WeatherPanel() {
         <span className="weather-meta">
           <strong>Carlton</strong>
           <span>{weatherLabel(wx.code, wx.isDay)} · H {wx.hi}° L {wx.lo}°</span>
-          <span className="weather-wind">Wind {wx.wind} mph</span>
         </span>
-      </div>
-      <div className="weather-hours">
-        {wx.hours.map((h) => (
-          <span key={h.label} className="weather-slot">
-            <span className="weather-slot-label">{h.label}</span><span aria-hidden="true"><WeatherGlyph code={h.code} isDay={h.isDay} /></span><strong>{h.temp}°</strong>
-          </span>
-        ))}
-      </div>
-      <div className="weather-days">
-        {wx.days.map((d) => (
-          <span key={d.label} className="weather-slot">
-            <span className="weather-slot-label">{d.label}</span><span aria-hidden="true"><WeatherGlyph code={d.code} /></span><strong>{d.hi}°/{d.lo}°</strong>
-          </span>
-        ))}
       </div>
     </button>
     {open && (

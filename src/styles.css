@@ -59,14 +59,14 @@ body {
 .brand p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 
 
-/* Weather panel fills the wide-screen top-right dead space; compact on
-   iPad widths, hidden on phones so the header stays clean. */
+/* Weather pill: compact current-only at every width (iPad look).
+   Hourly/weekly detail lives in the click modal, not the header. */
 .weather-panel {
-  justify-self: end; display: flex; align-items: center; gap: 16px;
-  padding: 8px 14px; border-radius: 18px; border: 1px solid var(--border);
+  justify-self: end; display: flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 18px; border: 1px solid var(--border);
   background: var(--panel); backdrop-filter: blur(10px);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 4px 14px rgba(0,0,0,.28);
-  min-height: 64px;
+  min-height: 56px;
 }
 .weather-loading { width: 220px; opacity: .35; }
 .weather-now { display: flex; align-items: center; gap: 8px; }
@@ -77,39 +77,17 @@ body {
 .weather-week-cond span[aria-hidden] { color: #fcd34d; display: inline-flex; }
 .weather-slot-label { white-space: nowrap; }
 .modal-header h2 .weather-glyph-svg { width: 22px; height: 22px; display: inline-block; vertical-align: -4px; color: #fcd34d; }
-.weather-temp { font-size: 34px; font-weight: 800; line-height: 1; }
+.weather-temp { font-size: 28px; font-weight: 800; line-height: 1; }
 .weather-meta { display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .weather-meta strong { color: var(--text); font-size: 13px; }
-.weather-hours, .weather-days { display: flex; gap: 10px; padding-left: 14px; border-left: 1px solid var(--border); }
 .weather-slot { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11.5px; color: var(--muted); min-width: 34px; white-space: nowrap; }
 .weather-slot strong { color: var(--text); font-size: 12.5px; }
-/* Wide laptop: capped, taller panel aligned with the title block;
-   even sections and real breathing room around the clock. */
+/* Wide laptop: equal side columns keep clock truly centered,
+   pill stays compact at right like iPad. */
 @media (min-width: 1281px) {
-  /* Equal side columns keep the clock truly centered; the panel is
-     capped inside its column. minmax(0,...) everywhere so content
-     min-width can never blow the panel past its cap (the 778px bug). */
   .header-row-top { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: clamp(28px, 3vw, 56px); align-items: center; }
   .header-row-top .brand, .header-row-top .clock { align-self: center; }
-  .weather-panel {
-    justify-self: end; width: min(620px, 100%); max-width: 620px; min-width: 0;
-    min-height: 92px; overflow: hidden;
-    display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.3fr) minmax(0, 0.95fr); gap: 0;
-    padding: 14px 18px; align-items: center;
-  }
-  .weather-now { gap: 10px; padding-right: 14px; min-width: 0; }
-  .weather-glyph { font-size: 38px; flex: none; }
-  .weather-temp { font-size: 40px; flex: none; }
-  .weather-meta { font-size: 13.5px; gap: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .weather-meta strong { font-size: 14.5px; }
-  .weather-hours, .weather-days { justify-content: space-between; gap: 4px; padding: 2px 2px 2px 14px; height: 100%; align-items: center; min-width: 0; }
-  .weather-slot { flex: 1 1 0; min-width: 0; font-size: 13px; gap: 3px; }
-  .weather-slot-label { white-space: nowrap; }
-  .weather-slot strong { font-size: 14.5px; white-space: nowrap; }
-  .weather-loading { width: min(620px, 100%); }
 }
-@media (max-width: 1280px) { .weather-days { display: none; } }
-@media (max-width: 1080px) { .weather-hours, .weather-wind { display: none; } .weather-panel { gap: 8px; padding: 6px 12px; min-height: 56px; } .weather-temp { font-size: 28px; } }
 @media (max-width: 760px) { .weather-panel { display: none; } }
 
 .clock { display: flex; flex-direction: column; margin-left: 8px; }
