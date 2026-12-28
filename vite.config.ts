@@ -95,7 +95,20 @@ function pwaIcons(): Plugin {
 // index.html aggressively and GitHub Pages gives us no cache headers, so
 // the app compares its bundled build id against version.json (fetched
 // cache-busted) and reloads itself when a newer build is live.
-const BUILD_ID = `${process.env.GITHUB_SHA?.slice(0, 8) ?? 'local'}-${Date.now().toString(36)}`;
+const BUILD_DATE = new Date();
+const BUILD_ID = `${process.env.GITHUB_SHA?.slice(0, 8) ?? 'local'}-${BUILD_DATE.getTime().toString(36)}`;
+// Human-readable version shown in the footer, in household time so it
+// reads like the clock on the wall: v2026.12.27-2110.
+const BUILD_VERSION = (() => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(BUILD_DATE).map((p) => [p.type, p.value]),
+  );
+  return `v${parts.year}.${parts.month}.${parts.day}-${parts.hour}${parts.minute}`;
+})();
 function versionFile(): Plugin {
   return {
     name: 'version-file',
@@ -103,7 +116,11 @@ function versionFile(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: 'version.json',
-        source: JSON.stringify({ buildId: BUILD_ID, builtAt: new Date().toISOString() }),
+        source: JSON.stringify({
+          buildId: BUILD_ID,
+          version: BUILD_VERSION,
+          builtAt: BUILD_DATE.toISOString(),
+        }),
       });
     },
   };
@@ -113,5 +130,8 @@ function versionFile(): Plugin {
 export default defineConfig({
   plugins: [react(), pwaIcons(), versionFile()],
   base: '/family-board/',
-  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
+  define: {
+    __BUILD_ID__: JSON.stringify(BUILD_ID),
+    __BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
+  },
 });

@@ -101,7 +101,12 @@ const fullscreenSupported = () =>
 // build id is compared against version.json fetched with a cache-busting
 // query; a mismatch means a newer build is live.
 declare const __BUILD_ID__: string;
+declare const __BUILD_VERSION__: string;
 const BUNDLED_BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';
+// Same value version.json carries — footer shows it so anyone can tell
+// at a glance whether this device is on the latest build.
+const BUNDLED_BUILD_VERSION =
+  typeof __BUILD_VERSION__ === 'string' ? __BUILD_VERSION__ : 'dev';
 // Reload through a fresh ?v= URL so even a cached index.html is bypassed
 // (GitHub Pages ignores the query and serves the current shell).
 const hardRefresh = () => {
@@ -1119,7 +1124,12 @@ export default function App() {
       </>
 
       <footer className="footer">
-        <span className="footer-signed-in">Signed in as {session.user.email} · updates live</span>
+        <span className="footer-signed-in">
+          Signed in as {session.user.email} · updates live
+          <span className="footer-version" title="Build version — if this doesn't match the latest, hit Refresh">
+            {' '}· {BUNDLED_BUILD_VERSION}
+          </span>
+        </span>
         {wallControls && (
           <div className="wall-controls">
           <button

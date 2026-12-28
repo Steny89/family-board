@@ -219,6 +219,7 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.footer-version { opacity: 0.75; font-variant-numeric: tabular-nums; }
 
 /* Sign out is plain footer text in the lower-right corner, same size
    as "Signed in as...", so it isn't hit by accident and never floats
