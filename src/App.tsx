@@ -31,6 +31,9 @@ const COLUMNS: { id: ItemStatus; label: string; short: string; accent: string }[
   { id: 'done', label: 'Done', short: 'Done', accent: '#4ade80' },
 ];
 const TIMEZONE = 'America/Chicago';
+// Apps Script web app: public trigger only — calling it syncs the Google
+// Family calendar to the board and returns counts, no event data/key.
+const APPS_SCRIPT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbwY3zVv5sVh3xJd4K0d5j8YvGzE4E3i8T0h7Y6y9s8yP1nR4mK2vB7sH3wX9qZ5tR8c/exec';
 const PRIORITIES: { id: NonNullable<Item['priority']>; label: string }[] = [
   { id: 'low', label: 'Low' },
   { id: 'medium', label: 'Medium' },
@@ -792,8 +795,10 @@ export default function App() {
   };
 
   // ---- calendar mutations ---------------------------------------------------
-  // Sync button: stamp a request Muse picks up (daily push is the
-  // default; this asks for a pull sooner). No Google call from browser.
+  // Sync button: instant via Apps Script web app (runs on Jesse's Google
+  // account, token-free). Stamp sync_request first as fallback — if the
+  // script call fails, Muse's daily push still picks the request up.
+  // Success clears the stamp server-side; realtime updates last synced.
   const requestSync = async () => {
     if (!supabase || !householdId) return;
     const { error: e } = await supabase.from('calendar_sync').upsert({
@@ -802,6 +807,10 @@ export default function App() {
       sync_requested_by_member_id: postingAs || null,
     }, { onConflict: 'household_id' });
     if (e) { setError(e.message); return; }
+    loadCalendar(householdId);
+    try {
+      await fetch(APPS_SCRIPT_SYNC_URL, { method: 'GET', mode: 'no-cors' });
+    } catch { /* fallback stamp remains for daily push */ }
     loadCalendar(householdId);
   };
 
@@ -1222,6 +1231,14 @@ function CalendarView(props: {
   const [detail, setDetail] = useState<CalendarEvent | null>(null);
   const [adding, setAdding] = useState(false);
   const [syncTapped, setSyncTapped] = useState(false);
+  useEffect(() => {
+    if (!syncTapped) return;
+    if (!props.sync?.sync_requested_at && props.sync?.last_synced_at) {
+      setSyncTapped(false); return;
+    }
+    const t = setTimeout(() => setSyncTapped(false), 30000);
+    return () => clearTimeout(t);
+  }, [syncTapped, props.sync]);
 
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -1306,16 +1323,16 @@ function CalendarView(props: {
           </button>
           <span className="spacer" />
           <span className="cal-sync-state" role="status">
-            {pending ? 'Sync requested — Muse will pull Google Calendar' : lastSynced}
+            {pending || syncTapped ? 'Syncing…' : lastSynced}
           </span>
           <button
             type="button"
             className="ghost-button small"
-            disabled={pending}
-            title="Ask Muse to pull the Google Family calendar now (also syncs daily on its own)"
+            disabled={pending || syncTapped}
+            title="Sync Google Family calendar now (also auto-syncs every few minutes)"
             onClick={() => { setSyncTapped(true); props.onSync(); }}
           >
-            ↻ {pending ? 'Sync requested' : syncTapped ? 'Sync requested' : 'Sync Google'}
+            ↻ {pending || syncTapped ? 'Syncing…' : 'Sync Google'}
           </button>
           <button type="button" className="add-button small" onClick={() => setAdding(true)}>
             + Add event

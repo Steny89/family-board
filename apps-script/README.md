@@ -3,8 +3,7 @@
 Free, token-free sync: this script runs on Jesse's Google account,
 reads the Family calendar, and pushes events to the board-api Edge
 Function every 5 minutes, whenever the calendar changes, and on
-demand via its web-app URL. Muse's daily push stays as backup
-until this is proven, then can retire.
+demand via its web-app URL. **This is the primary sync.** Muse's daily push is backup only.
 
 ## Setup (once, ~5 minutes, on Jesse's laptop)
 
@@ -28,16 +27,18 @@ until this is proven, then can retire.
    current, and editing a Google event should show up within
    ~5 minutes (near-instant if the calendar trigger was created).
 
-## Optional: instant Sync button
+## Instant Sync button (live)
 
-**Deploy → New deployment → Web app**:
-- Execute as: **Me**
-- Who has access: **Anyone with the link**
+Deployed as a web app (**Execute as: Me**, **Anyone with the link**).
+The board's **Sync Google** button calls the web-app URL
+(`fetch` GET, `no-cors`) for instant sync, showing "Syncing…" until
+realtime updates last-synced. It also stamps `sync_requested_at`
+first as a fallback for Muse's daily backup push.
 
-The web-app URL only triggers a sync and returns counts
+The URL is a public trigger only: it syncs and returns counts
 (`{ok, upserted, pruned, last_synced_at}`) — no event data, no key.
-Give Muse the URL and the board's Sync Google button can call it
-for true instant sync.
+If the deployment is ever recreated, update `APPS_SCRIPT_SYNC_URL`
+in `src/App.tsx`.
 
 ## How it maps to board-api
 
