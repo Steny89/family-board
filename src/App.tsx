@@ -384,12 +384,24 @@ export default function App() {
   const [calSupported, setCalSupported] = useState<boolean | null>(null);
   const [updateBuildId, setUpdateBuildId] = useState<string | null>(null);
   // Mouse: drag after 8px so a plain click still opens the tile.
-  // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
-  // (moving before the hold completes) is never hijacked by a drag.
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  // Touch: press-and-hold 250ms to pick up (tablet). On phone widths
+  // (<=900px, where columns swipe sideways) touch drag is OFF entirely:
+  // dnd-kit's TouchSensor preventDefaults touchmove, so a swipe starting
+  // on a card never scrolled the board (Jesse, v1.5). Tap opens the task;
+  // the Status dropdown in the modal moves it.
+  const [phoneWidth, setPhoneWidth] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches,
   );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const onChange = () => setPhoneWidth(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const mouseSensor = useSensor(MouseSensor, { activationConstraint: { distance: 8 } });
+  const touchSensor = useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } });
+  const sensors = useSensors(...(phoneWidth ? [mouseSensor] : [mouseSensor, touchSensor]));
 
   // ---- auth -------------------------------------------------------------
   useEffect(() => {
