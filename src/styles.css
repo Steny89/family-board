@@ -832,6 +832,7 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
   .header-row-top .brand {
     grid-column: 1 / -1; grid-row: 1; order: 1;
     gap: 10px; min-width: 0;
+    justify-content: center; text-align: center;
   }
   .brand-mark { width: 44px; height: 44px; border-radius: 13px; }
   .brand h1 { font-size: 25px; white-space: nowrap; }
