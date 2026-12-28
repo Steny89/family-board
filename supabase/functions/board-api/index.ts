@@ -451,6 +451,145 @@ async function actionUpdate(body: Record<string, unknown>): Promise<Response> {
   return json({ ok: true, item: data[0] });
 }
 
+// --- Calendar sync -----------------------------------------------------------
+// Muse pushes Google Family calendar events here (daily cron, or when
+// the board's Sync button stamps calendar_sync.sync_requested_at).
+// events_upsert replaces Google-mirrored rows inside an optional window
+// so cancellations disappear; source='local' rows are never touched.
+// All-day events: send start_at/end_at at 12:00 UTC on the date,
+// end exclusive (Google's all-day end date), all_day=true.
+
+function isoTime(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+async function actionEventsUpsert(
+  body: Record<string, unknown>,
+): Promise<Response> {
+  if (!Array.isArray(body.events) || body.events.length > 500) {
+    return fail(400, "events array is required (max 500)");
+  }
+  const rows: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (const raw of body.events) {
+    if (!isRecord(raw)) return fail(400, "each event must be an object");
+    const gid = str(raw.google_event_id, 300, true);
+    const title = str(raw.title, 500, true);
+    const start = isoTime(raw.start_at);
+    const end = isoTime(raw.end_at);
+    const allDay = boolOr(raw.all_day, false);
+    const location = str(raw.location, 500, false);
+    const description = str(raw.description, 10000, false);
+    if (!gid || !title || !start || !end || allDay === null ||
+        location === null || description === null) {
+      return fail(400, "event needs google_event_id, title, start_at, end_at (ISO); optional all_day/location/description");
+    }
+    if (end < start) return fail(400, "event end_at before start_at");
+    if (seen.has(gid)) return fail(400, `duplicate google_event_id ${gid}`);
+    seen.add(gid);
+    rows.push({
+      household_id: HOUSEHOLD_ID,
+      google_event_id: gid,
+      title,
+      start_at: start,
+      end_at: end,
+      all_day: allDay,
+      location: location ?? "",
+      description: description ?? "",
+      source: "google",
+    });
+  }
+
+  // Optional replace-window: Google rows starting inside [start, end)
+  // that are absent from this payload were cancelled/moved in Google.
+  let winStart: string | null = null;
+  let winEnd: string | null = null;
+  if (body.window_start !== undefined || body.window_end !== undefined) {
+    winStart = isoTime(body.window_start);
+    winEnd = isoTime(body.window_end);
+    if (!winStart || !winEnd || winEnd <= winStart) {
+      return fail(400, "window_start/window_end must be ISO with end after start");
+    }
+  }
+
+  if (rows.length > 0) {
+    const { status: code, data } = await db(
+      "calendar_events?on_conflict=household_id,google_event_id",
+      {
+        method: "POST",
+        body: rows,
+        prefer: "resolution=merge-duplicates,return=minimal",
+      },
+    );
+    if (code >= 300) return dbFail("events upsert failed", code, data);
+  }
+
+  let pruned = 0;
+  if (winStart && winEnd) {
+    const existing = await db(
+      `calendar_events?household_id=eq.${HOUSEHOLD_ID}&source=eq.google` +
+        `&start_at=gte.${encodeURIComponent(winStart)}` +
+        `&start_at=lt.${encodeURIComponent(winEnd)}` +
+        `&select=id,google_event_id`,
+    );
+    if (existing.status >= 300) {
+      return dbFail("events prune lookup failed", existing.status, existing.data);
+    }
+    const stale = (Array.isArray(existing.data) ? existing.data : [])
+      .filter((r) => !seen.has(String((r as Record<string, unknown>).google_event_id)))
+      .map((r) => String((r as Record<string, unknown>).id))
+      .filter((id) => UUID_RE.test(id));
+    if (stale.length > 0) {
+      const del = await db(
+        `calendar_events?id=in.(${stale.join(",")})&household_id=eq.${HOUSEHOLD_ID}&source=eq.google`,
+        { method: "DELETE", prefer: "return=representation" },
+      );
+      if (del.status >= 300) return dbFail("events prune failed", del.status, del.data);
+      pruned = Array.isArray(del.data) ? del.data.length : stale.length;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const sync = await db("calendar_sync?on_conflict=household_id", {
+    method: "POST",
+    body: {
+      household_id: HOUSEHOLD_ID,
+      last_synced_at: nowIso,
+      sync_requested_at: null,
+      sync_requested_by_member_id: null,
+    },
+    prefer: "resolution=merge-duplicates,return=minimal",
+  });
+  if (sync.status >= 300) return dbFail("sync state update failed", sync.status, sync.data);
+  return json({ ok: true, upserted: rows.length, pruned, last_synced_at: nowIso });
+}
+
+// Read (and optionally acknowledge) the board's Sync-button request.
+// Muse's daily/hourly check calls this; pending=true means someone
+// tapped Sync on the board and a Google pull is wanted now.
+async function actionSyncRequest(
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const { status: code, data } = await db(
+    `calendar_sync?household_id=eq.${HOUSEHOLD_ID}` +
+      `&select=last_synced_at,sync_requested_at,sync_requested_by_member_id,updated_at`,
+  );
+  if (code >= 300) return dbFail("sync state lookup failed", code, data);
+  const row = Array.isArray(data) && data.length > 0
+    ? data[0] as Record<string, unknown>
+    : { last_synced_at: null, sync_requested_at: null, sync_requested_by_member_id: null };
+  return json({
+    ok: true,
+    pending: row.sync_requested_at != null,
+    last_synced_at: row.last_synced_at ?? null,
+    sync_requested_at: row.sync_requested_at ?? null,
+    sync_requested_by_member_id: row.sync_requested_by_member_id ?? null,
+    ack_ignored: body.ack === true,
+  });
+}
+
 // --- Entry point -------------------------------------------------------------
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -490,8 +629,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return await actionMove(body);
       case "update":
         return await actionUpdate(body);
+      case "events_upsert":
+        return await actionEventsUpsert(body);
+      case "sync_request":
+        return await actionSyncRequest(body);
       default:
-        return fail(400, "action must be list/add/comment/move/update");
+        return fail(400, "action must be list/add/comment/move/update/events_upsert/sync_request");
     }
   } catch {
     // Never echo internals (or anything key-shaped) to the caller or logs.

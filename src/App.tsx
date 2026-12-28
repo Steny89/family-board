@@ -4,7 +4,7 @@ import {
   useDraggable, useDroppable, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
 import type { Session } from '@supabase/supabase-js';
-import { supabase, type Member, type Item, type BoardComment, type AssigneeGroup } from './lib/supabase';
+import { supabase, type Member, type Item, type BoardComment, type AssigneeGroup, type CalendarEvent, type CalendarSync } from './lib/supabase';
 import { isConfigured } from './config';
 import {
   todayInZone,
@@ -107,6 +107,57 @@ const hardRefresh = () => {
   window.location.replace(url.toString());
 };
 
+// ---- calendar date helpers (America/Chicago wall dates) -------------------
+// YYYY-MM-DD of an instant in the household zone.
+const zoneDate = (iso: string) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(iso));
+const zoneTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-US', {
+    hour: 'numeric', minute: '2-digit', timeZone: TIMEZONE,
+  });
+// Wall-clock date+time in America/Chicago -> instant. Probes the zone
+// offset at that date (DST-safe enough for family events).
+function chicagoWallToDate(date: string, time: string): Date {
+  const guess = new Date(`${date}T${time || '12:00'}:00Z`);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: TIMEZONE, hour12: false,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(guess);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'),
+    get('hour') % 24, get('minute'), get('second'));
+  return new Date(guess.getTime() + (guess.getTime() - asUtc));
+}
+const eventDays = (ev: CalendarEvent): string[] => {
+  // Every Chicago date the event touches; all-day end is exclusive.
+  const start = zoneDate(ev.start_at);
+  let end = zoneDate(ev.end_at);
+  if (ev.all_day) end = addDays(end, -1);
+  if (end < start) end = start;
+  const days: string[] = [];
+  for (let d = start, i = 0; d <= end && i < 62; d = addDays(d, 1), i++) days.push(d);
+  return days;
+};
+const eventWhen = (ev: CalendarEvent): string => {
+  const startDay = zoneDate(ev.start_at);
+  const nice = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
+  });
+  if (ev.all_day) {
+    const days = eventDays(ev);
+    return days.length > 1
+      ? `${nice(days[0])} – ${nice(days[days.length - 1])} · All day`
+      : `${nice(startDay)} · All day`;
+  }
+  const endDay = zoneDate(ev.end_at);
+  return endDay === startDay
+    ? `${nice(startDay)} · ${zoneTime(ev.start_at)} – ${zoneTime(ev.end_at)}`
+    : `${nice(startDay)} ${zoneTime(ev.start_at)} – ${nice(endDay)} ${zoneTime(ev.end_at)}`;
+};
+
 function useClock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -148,6 +199,12 @@ export default function App() {
   const [repeatSupported, setRepeatSupported] = useState(false);
   const [repeatWeekdaysSupported, setRepeatWeekdaysSupported] = useState(false);
   const [showReminderSupported, setShowReminderSupported] = useState(false);
+  // Internal calendar (migration-calendar.sql). Until it runs, the
+  // Calendar view explains the one setup step; the board is untouched.
+  const [view, setView] = useState<'board' | 'calendar'>('board');
+  const [calEvents, setCalEvents] = useState<CalendarEvent[]>([]);
+  const [calSync, setCalSync] = useState<CalendarSync | null>(null);
+  const [calSupported, setCalSupported] = useState<boolean | null>(null);
   const [updateBuildId, setUpdateBuildId] = useState<string | null>(null);
   // Mouse: drag after 8px so a plain click still opens the tile.
   // Touch: press-and-hold 250ms to pick up, so swiping columns / scrolling
@@ -203,6 +260,18 @@ export default function App() {
     setComments(c.data as BoardComment[]);
   }, []);
 
+  const loadCalendar = useCallback(async (hid: string) => {
+    if (!supabase) return;
+    const [ev, sy] = await Promise.all([
+      supabase.from('calendar_events').select('*').eq('household_id', hid).order('start_at'),
+      supabase.from('calendar_sync').select('*').eq('household_id', hid).maybeSingle(),
+    ]);
+    if (ev.error || sy.error) { setCalSupported(false); return; }
+    setCalSupported(true);
+    setCalEvents(ev.data as CalendarEvent[]);
+    setCalSync((sy.data as CalendarSync | null) ?? null);
+  }, []);
+
   // Find this login's household, then load + subscribe.
   useEffect(() => {
     if (!supabase || !session) { setHouseholdId(null); return; }
@@ -224,11 +293,11 @@ export default function App() {
       }
       setHouseholdId(data.household_id);
       if (!localStorage.getItem('fb-posting-as')) setPostingAs(data.member_id);
-      await loadBoard(data.household_id);
+      await Promise.all([loadBoard(data.household_id), loadCalendar(data.household_id)]);
       if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [session, loadBoard]);
+  }, [session, loadBoard, loadCalendar]);
 
   useEffect(() => {
     if (!supabase || !householdId) return;
@@ -239,9 +308,13 @@ export default function App() {
         () => loadBoard(householdId))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'comments', filter: `household_id=eq.${householdId}` },
         () => loadBoard(householdId))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_events', filter: `household_id=eq.${householdId}` },
+        () => loadCalendar(householdId))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_sync', filter: `household_id=eq.${householdId}` },
+        () => loadCalendar(householdId))
       .subscribe();
     return () => { client.removeChannel(channel); };
-  }, [householdId, loadBoard]);
+  }, [householdId, loadBoard, loadCalendar]);
 
   // Check for a newer build on load, every 5 minutes, and whenever the
   // app comes back to the foreground (wall tablet waking / reopening).
@@ -512,6 +585,59 @@ export default function App() {
     return null;
   };
 
+  // ---- calendar mutations ---------------------------------------------------
+  // Sync button: stamp a request Muse picks up (daily push is the
+  // default; this asks for a pull sooner). No Google call from browser.
+  const requestSync = async () => {
+    if (!supabase || !householdId) return;
+    const { error: e } = await supabase.from('calendar_sync').upsert({
+      household_id: householdId,
+      sync_requested_at: new Date().toISOString(),
+      sync_requested_by_member_id: postingAs || null,
+    }, { onConflict: 'household_id' });
+    if (e) { setError(e.message); return; }
+    loadCalendar(householdId);
+  };
+
+  const addLocalEvent = async (draft: {
+    title: string; date: string; startTime: string; endTime: string;
+    allDay: boolean; location: string; description: string;
+  }): Promise<string | null> => {
+    if (!supabase || !householdId) return 'Not connected.';
+    // All-day: noon UTC on the date, end exclusive next day.
+    // Timed: interpret wall time in America/Chicago via offset probe.
+    const start = draft.allDay
+      ? new Date(`${draft.date}T12:00:00Z`)
+      : chicagoWallToDate(draft.date, draft.startTime);
+    const end = draft.allDay
+      ? new Date(start.getTime() + 24 * 60 * 60 * 1000)
+      : chicagoWallToDate(draft.date, draft.endTime || draft.startTime);
+    if (end < start) return 'End time is before start time.';
+    const { error: e } = await supabase.from('calendar_events').insert({
+      household_id: householdId,
+      google_event_id: `local:${crypto.randomUUID()}`,
+      title: draft.title.trim(),
+      start_at: start.toISOString(),
+      end_at: end.toISOString(),
+      all_day: draft.allDay,
+      location: draft.location.trim(),
+      description: draft.description.trim(),
+      source: 'local',
+    });
+    if (e) return e.message;
+    loadCalendar(householdId);
+    return null;
+  };
+
+  const deleteLocalEvent = async (ev: CalendarEvent): Promise<string | null> => {
+    if (!supabase || !householdId) return 'Not connected.';
+    const { error: e } = await supabase.from('calendar_events')
+      .delete().eq('id', ev.id).eq('source', 'local');
+    if (e) return e.message;
+    loadCalendar(householdId);
+    return null;
+  };
+
   // ---- screens ------------------------------------------------------------
   const dateLabel = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: TIMEZONE });
   const timeLabel = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TIMEZONE });
@@ -579,6 +705,14 @@ export default function App() {
           <span className="clock-date">{dateLabel}</span>
           <span className="clock-time">{timeLabel}</span>
         </div>
+        <button
+          type="button"
+          className={`ghost-button calendar-toggle${view === 'calendar' ? ' chip-active' : ''}`}
+          aria-pressed={view === 'calendar'}
+          onClick={() => setView(view === 'calendar' ? 'board' : 'calendar')}
+        >
+          📅 {view === 'calendar' ? 'Board' : 'Calendar'}
+        </button>
         <div className="posting" role="group" aria-label="Show tasks for">
           <span className="posting-label">Show:</span>
           <button
@@ -684,6 +818,18 @@ export default function App() {
         </div>
       )}
 
+      {view === 'calendar' ? (
+        <CalendarView
+          events={calEvents}
+          sync={calSync}
+          supported={calSupported}
+          today={today}
+          onSync={requestSync}
+          onAdd={addLocalEvent}
+          onDelete={deleteLocalEvent}
+        />
+      ) : (
+      <>
       <div className="add-task-row">
         <button type="button" className="add-button add-task-button" onClick={() => setEditing('new')}>
           + Add task
@@ -793,6 +939,8 @@ export default function App() {
         ) : null}
       </DragOverlay>
       </DndContext>
+      </>
+      )}
 
       <footer className="footer">
         <span className="footer-signed-in">Signed in as {session.user.email} · updates live</span>
@@ -829,6 +977,299 @@ export default function App() {
           taskNumber={editing === 'new' ? undefined : taskNumbers.get(editing.id)}
         />
       )}
+    </div>
+  );
+}
+
+function CalendarView(props: {
+  events: CalendarEvent[];
+  sync: CalendarSync | null;
+  supported: boolean | null;
+  today: string;
+  onSync: () => void;
+  onAdd: (draft: {
+    title: string; date: string; startTime: string; endTime: string;
+    allDay: boolean; location: string; description: string;
+  }) => Promise<string | null>;
+  onDelete: (ev: CalendarEvent) => Promise<string | null>;
+}) {
+  const [month, setMonth] = useState(props.today.slice(0, 7)); // YYYY-MM
+  const [selectedDay, setSelectedDay] = useState(props.today);
+  const [detail, setDetail] = useState<CalendarEvent | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [syncTapped, setSyncTapped] = useState(false);
+
+  const byDay = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    for (const ev of props.events) {
+      for (const day of eventDays(ev)) {
+        const list = map.get(day) ?? [];
+        list.push(ev);
+        map.set(day, list);
+      }
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) =>
+        Number(b.all_day) - Number(a.all_day) || a.start_at.localeCompare(b.start_at));
+    }
+    return map;
+  }, [props.events]);
+
+  if (props.supported === false) {
+    return (
+      <div className="center-card">
+        <h2>📅 Calendar — one setup step left</h2>
+        <p>
+          Run <code>supabase/migration-calendar.sql</code> in the Supabase SQL
+          Editor, then redeploy the board-api Edge Function. After that,
+          Google Family calendar events sync in here — no leaving the board.
+        </p>
+      </div>
+    );
+  }
+
+  const [y, m] = month.split('-').map(Number);
+  const first = `${month}-01`;
+  const startOffset = weekdayOf(first);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const cells: (string | null)[] = [
+    ...Array.from({ length: startOffset }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, i) =>
+      `${month}-${String(i + 1).padStart(2, '0')}`),
+  ];
+  while (cells.length % 7) cells.push(null);
+  const monthLabel = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', {
+    month: 'long', year: 'numeric', timeZone: 'UTC',
+  });
+  const shiftMonth = (delta: number) => {
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    setMonth(d.toISOString().slice(0, 7));
+  };
+  const todayEvents = byDay.get(props.today) ?? [];
+  const selectedEvents = byDay.get(selectedDay) ?? [];
+  const pending = !!props.sync?.sync_requested_at;
+  const lastSynced = props.sync?.last_synced_at
+    ? `Last synced ${new Date(props.sync.last_synced_at).toLocaleString('en-US', {
+        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: TIMEZONE,
+      })}`
+    : 'Not synced yet';
+
+  const eventRow = (ev: CalendarEvent) => (
+    <button key={ev.id} type="button" className="cal-event-row" onClick={() => setDetail(ev)}>
+      <span className={`cal-event-dot${ev.source === 'local' ? ' cal-event-local' : ''}`} aria-hidden="true" />
+      <span className="cal-event-main">
+        <span className="cal-event-title">{ev.title}</span>
+        <span className="cal-event-when">
+          {ev.all_day ? 'All day' : `${zoneTime(ev.start_at)} – ${zoneTime(ev.end_at)}`}
+          {ev.location ? ` · ${ev.location}` : ''}
+        </span>
+      </span>
+    </button>
+  );
+
+  return (
+    <main className="calendar">
+      <section className="cal-month" aria-label="Month view">
+        <div className="cal-toolbar">
+          <button type="button" className="ghost-button small" aria-label="Previous month"
+            onClick={() => shiftMonth(-1)}>‹</button>
+          <h2 className="cal-month-label">{monthLabel}</h2>
+          <button type="button" className="ghost-button small" aria-label="Next month"
+            onClick={() => shiftMonth(1)}>›</button>
+          <button type="button" className="ghost-button small"
+            onClick={() => { setMonth(props.today.slice(0, 7)); setSelectedDay(props.today); }}>
+            Today
+          </button>
+          <span className="spacer" />
+          <span className="cal-sync-state" role="status">
+            {pending ? 'Sync requested — Muse will pull Google Calendar' : lastSynced}
+          </span>
+          <button
+            type="button"
+            className="ghost-button small"
+            disabled={pending}
+            title="Ask Muse to pull the Google Family calendar now (also syncs daily on its own)"
+            onClick={() => { setSyncTapped(true); props.onSync(); }}
+          >
+            ↻ {pending ? 'Sync requested' : syncTapped ? 'Sync requested' : 'Sync Google'}
+          </button>
+          <button type="button" className="add-button small" onClick={() => setAdding(true)}>
+            + Add event
+          </button>
+        </div>
+        <div className="cal-weekdays" aria-hidden="true">
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d}>{d}</span>)}
+        </div>
+        <div className="cal-grid">
+          {cells.map((day, i) => day === null ? (
+            <div key={`blank-${i}`} className="cal-cell cal-cell-blank" />
+          ) : (
+            <button
+              key={day}
+              type="button"
+              className={`cal-cell${day === props.today ? ' cal-cell-today' : ''}${day === selectedDay ? ' cal-cell-selected' : ''}`}
+              aria-label={`${day}${(byDay.get(day) ?? []).length ? `, ${(byDay.get(day) ?? []).length} events` : ''}`}
+              onClick={() => setSelectedDay(day)}
+            >
+              <span className="cal-daynum">{Number(day.slice(8, 10))}</span>
+              {(byDay.get(day) ?? []).slice(0, 3).map((ev) => (
+                <span key={ev.id} className={`cal-chip${ev.source === 'local' ? ' cal-chip-local' : ''}`}>
+                  {ev.all_day ? '' : `${zoneTime(ev.start_at).replace(':00 ', ' ')} `}{ev.title}
+                </span>
+              ))}
+              {(byDay.get(day) ?? []).length > 3 && (
+                <span className="cal-more">+{(byDay.get(day) ?? []).length - 3} more</span>
+              )}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <aside className="cal-side" aria-label="Day events">
+        <h3>Today</h3>
+        {todayEvents.length === 0
+          ? <p className="muted">Nothing on the calendar today.</p>
+          : todayEvents.map(eventRow)}
+        <h3>
+          {new Date(`${selectedDay}T12:00:00Z`).toLocaleDateString('en-US', {
+            weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
+          })}
+        </h3>
+        {selectedEvents.length === 0
+          ? <p className="muted">No events this day.</p>
+          : selectedEvents.map(eventRow)}
+      </aside>
+
+      {detail && (
+        <div className="modal-backdrop" onClick={() => setDetail(null)}>
+          <div className="modal cal-modal" role="dialog" aria-label={detail.title}
+            onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>{detail.title}</h2>
+              <button type="button" className="modal-close" aria-label="Close"
+                onClick={() => setDetail(null)}>×</button>
+            </div>
+            <div className="modal-body">
+              <p className="cal-detail-when">🕐 {eventWhen(detail)}</p>
+              {detail.location && <p>📍 {detail.location}</p>}
+              {detail.description && <p className="cal-detail-desc">{detail.description}</p>}
+              <p className="muted">
+                {detail.source === 'google'
+                  ? 'From Google Family calendar — edit it there, then Sync.'
+                  : 'Added on the Family Board.'}
+              </p>
+            </div>
+            {detail.source === 'local' && (
+              <div className="modal-footer">
+                <button type="button" className="danger-button"
+                  onClick={async () => {
+                    const err = await props.onDelete(detail);
+                    if (!err) setDetail(null);
+                  }}>
+                  Delete event
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {adding && (
+        <AddEventModal
+          initialDate={selectedDay}
+          onClose={() => setAdding(false)}
+          onAdd={async (draft) => {
+            const err = await props.onAdd(draft);
+            if (!err) setAdding(false);
+            return err;
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+function AddEventModal(props: {
+  initialDate: string;
+  onClose: () => void;
+  onAdd: (draft: {
+    title: string; date: string; startTime: string; endTime: string;
+    allDay: boolean; location: string; description: string;
+  }) => Promise<string | null>;
+}) {
+  const [title, setTitle] = useState('');
+  const [date, setDate] = useState(props.initialDate);
+  const [startTime, setStartTime] = useState('18:00');
+  const [endTime, setEndTime] = useState('19:00');
+  const [allDay, setAllDay] = useState(false);
+  const [location, setLocation] = useState('');
+  const [description, setDescription] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(await props.onAdd({ title, date, startTime, endTime, allDay, location, description }));
+    setBusy(false);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={props.onClose}>
+      <form className="modal cal-modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <div className="modal-header">
+          <h2>Add event</h2>
+          <button type="button" className="modal-close" aria-label="Close"
+            onClick={props.onClose}>×</button>
+        </div>
+        <div className="modal-body">
+          <label className="title-field">
+            Title
+            <input required value={title} onChange={(e) => setTitle(e.target.value)}
+              placeholder="What's happening?" />
+          </label>
+          <div className="form-row-2 due-type-row">
+            <label>
+              Date
+              <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
+              All day
+            </label>
+          </div>
+          {!allDay && (
+            <div className="form-row-2 due-type-row">
+              <label>
+                Starts
+                <input type="time" required value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)} />
+              </label>
+              <label>
+                Ends
+                <input type="time" required value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)} />
+              </label>
+            </div>
+          )}
+          <label>
+            Where (optional)
+            <input value={location} onChange={(e) => setLocation(e.target.value)} />
+          </label>
+          <label>
+            Notes (optional)
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} />
+          </label>
+          {err && <div className="error-banner" role="alert">{err}</div>}
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="ghost-button" onClick={props.onClose}>Cancel</button>
+          <span className="spacer" />
+          <button type="submit" className="add-button" disabled={busy || !title.trim()}>
+            {busy ? 'Adding…' : 'Add event'}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

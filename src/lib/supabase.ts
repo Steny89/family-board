@@ -56,6 +56,32 @@ export interface Item {
   updated_at: string;
 }
 
+// Internal calendar (migration-calendar.sql). Google-mirrored rows are
+// source='google' (read-only in UI/RLS); board-added rows are 'local'.
+// All-day start_at/end_at sit at 12:00 UTC on the date, end exclusive.
+export interface CalendarEvent {
+  id: string;
+  household_id: string;
+  google_event_id: string;
+  title: string;
+  start_at: string;
+  end_at: string;
+  all_day: boolean;
+  location: string;
+  description: string;
+  source: 'google' | 'local';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CalendarSync {
+  household_id: string;
+  last_synced_at: string | null;
+  sync_requested_at: string | null;
+  sync_requested_by_member_id: string | null;
+  updated_at: string;
+}
+
 export interface BoardComment {
   id: string;
   item_id: string;

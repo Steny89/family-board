@@ -50,6 +50,8 @@ with header `x-board-key: <key>` and a JSON body:
 | `comment` | `item_id`, `body`, `parent_id?` (to answer another comment) |
 | `move`    | `item_id`, `status` — lands at the end of that column |
 | `update`  | `item_id`, `fields` with any of `title`/`notes`/`priority`/`category`/`due_date`/`show_reminder`/`flagged` (anything else is ignored) |
+| `events_upsert` | `events` (max 500: `google_event_id`, `title`, `start_at`, `end_at` ISO, optional `all_day`/`location`/`description`), optional `window_start`/`window_end` — Google rows in the window absent from the payload are pruned (cancellations); local board events are never touched. Stamps `last_synced_at`, clears the sync request. All-day: noon UTC on the date, end exclusive |
+| `sync_request` | — returns `{ pending, last_synced_at, sync_requested_at }` for the board's Sync Google button |
 
 Responses are JSON: `{ ok: true, item|comment|items+comments }` on success,
 `{ ok: false, error }` with 400/401/404/502 on failure. There is
