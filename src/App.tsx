@@ -1573,32 +1573,92 @@ function DroppableColumn(props: {
   );
 }
 
-// Overdue tiles get a marching multicolor squiggle around the border so
-// they can't be missed from across the room (Jesse, 2026-12-31: Sereane's
-// shower). SVG rect stretched to the card; turbulence displacement makes
-// the stroke wavy, dash-offset animation makes the colors march.
-function OverdueSquiggle({ id }: { id: string }) {
-  const gid = `ovg-${id.replace(/[^a-zA-Z0-9]/g, '')}`;
-  const fid = `ovf-${id.replace(/[^a-zA-Z0-9]/g, '')}`;
+// Overdue tiles get a braided border: 3 solid sine lines (coral, blue,
+// teal) weaving around the tile and traveling, like Jesse's reference
+// image (2026-12-31). Paths are generated from the tile's real size:
+// sample the rounded-rect perimeter, offset each point along its normal
+// by A*sin(2pi*s/wavelength + phase), phases 120 degrees apart.
+function braidPaths(w: number, h: number, phase: number): string[] {
+  const pad = 7; // room for wave amplitude outside the tile edge
+  const x0 = pad, y0 = pad, x1 = w - pad, y1 = h - pad;
+  const r = Math.min(18, (x1 - x0) / 2, (y1 - y0) / 2);
+  const pts: Array<[number, number]> = [];
+  const seg = (ax: number, ay: number, bx: number, by: number) => {
+    const n = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay) / 3));
+    for (let i = 0; i < n; i++) pts.push([ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n]);
+  };
+  const arc = (cx: number, cy: number, a0: number) => {
+    const n = Math.max(4, Math.round((r * Math.PI) / 2 / 3));
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * (Math.PI / 2);
+      pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+  };
+  seg(x0 + r, y0, x1 - r, y0); arc(x1 - r, y0 + r, -Math.PI / 2);
+  seg(x1, y0 + r, x1, y1 - r); arc(x1 - r, y1 - r, 0);
+  seg(x1 - r, y1, x0 + r, y1); arc(x0 + r, y1 - r, Math.PI / 2);
+  seg(x0, y1 - r, x0, y0 + r); arc(x0 + r, y0 + r, Math.PI);
+  // arc lengths + outward normals
+  const dist = [0];
+  for (let i = 1; i <= pts.length; i++) {
+    const [ax, ay] = pts[i - 1]; const [bx, by] = pts[i % pts.length];
+    dist.push(dist[i - 1] + Math.hypot(bx - ax, by - ay));
+  }
+  const amp = 4.2, wavelength = 58;
+  return [0, 1, 2].map((k) => {
+    const ph = phase + (k * 2 * Math.PI) / 3;
+    let d = '';
+    for (let i = 0; i < pts.length; i++) {
+      const [px, py] = pts[i];
+      const [nx, ny] = pts[(i + 1) % pts.length];
+      const [qx, qy] = pts[(i - 1 + pts.length) % pts.length];
+      let tx = nx - qx, ty = ny - qy;
+      const len = Math.hypot(tx, ty) || 1; tx /= len; ty /= len;
+      const off = amp * Math.sin((2 * Math.PI * dist[i]) / wavelength + ph);
+      // outward normal for clockwise perimeter
+      const ox = px + ty * off, oy = py - tx * off;
+      d += `${i === 0 ? 'M' : 'L'}${ox.toFixed(1)},${oy.toFixed(1)}`;
+    }
+    return d + 'Z';
+  });
+}
+
+function OverdueSquiggle() {
+  const ref = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const el = ref.current?.parentElement;
+    if (!el) return;
+    const update = () => setSize({ w: el.clientWidth + 14, h: el.clientHeight + 14 });
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!size || !ref.current) return;
+    const paths = Array.from(ref.current.querySelectorAll('path'));
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      braidPaths(size.w, size.h, 0).forEach((d, i) => paths[i]?.setAttribute('d', d));
+      return;
+    }
+    let raf = 0; const t0 = performance.now();
+    const tick = (t: number) => {
+      const phase = ((t - t0) / 1000) * 2.4;
+      braidPaths(size.w, size.h, phase).forEach((d, i) => paths[i]?.setAttribute('d', d));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [size]);
+  const colors = ['#fb7185', '#38bdf8', '#2dd4bf'];
   return (
-    <svg className="overdue-squiggle" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id={gid} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#f87171" />
-          <stop offset="25%" stopColor="#facc15" />
-          <stop offset="50%" stopColor="#2dd4bf" />
-          <stop offset="75%" stopColor="#f472b6" />
-          <stop offset="100%" stopColor="#a78bfa" />
-        </linearGradient>
-        <filter id={fid} x="-5%" y="-5%" width="110%" height="110%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" />
-        </filter>
-      </defs>
-      <rect x="1.2" y="1.2" width="97.6" height="97.6" rx="7" fill="none"
-        stroke={`url(#${gid})`} strokeWidth="2.6" strokeLinecap="round"
-        strokeDasharray="5 3.5" vectorEffect="non-scaling-stroke"
-        filter={`url(#${fid})`} className="overdue-squiggle-line" />
+    <svg ref={ref} className="overdue-squiggle" aria-hidden="true"
+      viewBox={size ? `0 0 ${size.w} ${size.h}` : undefined}>
+      {colors.map((c) => (
+        <path key={c} fill="none" stroke={c} strokeWidth="2.6"
+          strokeLinecap="round" strokeLinejoin="round" />
+      ))}
     </svg>
   );
 }
@@ -1616,7 +1676,7 @@ function DraggableCard(props: { item: Item; done?: boolean; overdue?: boolean; d
       {...(props.dragDisabled ? {} : listeners)}
       {...(props.dragDisabled ? {} : attributes)}
     >
-      {props.overdue && <OverdueSquiggle id={props.item.id} />}
+      {props.overdue && <OverdueSquiggle />}
       {props.children}
     </article>
   );
