@@ -1086,8 +1086,9 @@ export default function App() {
                   (name) => people.find((m) => m.display_name === name)?.color ?? FALLBACK_COLORS[name],
                 );
                 const count = commentCount.get(item.id) ?? 0;
+                const overdue = !!item.due_date && item.due_date < today && col.id !== 'done';
                 return (
-                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} dragDisabled={phoneWidth} onOpen={() => setEditing(item)}>
+                  <DraggableCard key={item.id} item={item} done={col.id === 'done'} overdue={overdue} dragDisabled={phoneWidth} onOpen={() => setEditing(item)}>
                     <div className="card-title">
                       <span className="task-number">#{taskNumbers.get(item.id)}</span>{' '}
                       {item.title}
@@ -1122,7 +1123,9 @@ export default function App() {
                           {PRIORITIES.find((p) => p.id === item.priority)?.label}
                         </span>
                       )}
-                      {item.due_date && <span className="pill">Due {item.due_date}</span>}
+                      {overdue
+                        ? <span className="pill pill-overdue">⚠ Overdue · was due {item.due_date}</span>
+                        : item.due_date && <span className="pill">Due {item.due_date}</span>}
                       {isRecurring(item) && (
                         <span className="pill pill-streak">
                           🔥 {item.streak} · {repeatLabel(item)}
@@ -1570,19 +1573,50 @@ function DroppableColumn(props: {
   );
 }
 
-function DraggableCard(props: { item: Item; done?: boolean; dragDisabled?: boolean; onOpen: () => void; children: React.ReactNode }) {
+// Overdue tiles get a marching multicolor squiggle around the border so
+// they can't be missed from across the room (Jesse, 2026-12-31: Sereane's
+// shower). SVG rect stretched to the card; turbulence displacement makes
+// the stroke wavy, dash-offset animation makes the colors march.
+function OverdueSquiggle({ id }: { id: string }) {
+  const gid = `ovg-${id.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const fid = `ovf-${id.replace(/[^a-zA-Z0-9]/g, '')}`;
+  return (
+    <svg className="overdue-squiggle" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={gid} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#f87171" />
+          <stop offset="25%" stopColor="#facc15" />
+          <stop offset="50%" stopColor="#2dd4bf" />
+          <stop offset="75%" stopColor="#f472b6" />
+          <stop offset="100%" stopColor="#a78bfa" />
+        </linearGradient>
+        <filter id={fid} x="-5%" y="-5%" width="110%" height="110%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
+          <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" />
+        </filter>
+      </defs>
+      <rect x="1.2" y="1.2" width="97.6" height="97.6" rx="7" fill="none"
+        stroke={`url(#${gid})`} strokeWidth="2.6" strokeLinecap="round"
+        strokeDasharray="5 3.5" vectorEffect="non-scaling-stroke"
+        filter={`url(#${fid})`} className="overdue-squiggle-line" />
+    </svg>
+  );
+}
+
+function DraggableCard(props: { item: Item; done?: boolean; overdue?: boolean; dragDisabled?: boolean; onOpen: () => void; children: React.ReactNode }) {
   // Phone: no drag listeners at all, so nothing (incl. MouseSensor
   // compatibility mouse events from touch) can claim a swipe.
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: props.item.id, disabled: props.dragDisabled });
   return (
     <article
       ref={setNodeRef}
-      className={`card${props.done ? ' card-done' : ''}${isDragging ? ' card-dragging' : ''}`}
+      className={`card${props.done ? ' card-done' : ''}${props.overdue ? ' card-overdue' : ''}${isDragging ? ' card-dragging' : ''}`}
       title="Drag to another column, or tap to open"
       onClick={props.onOpen}
       {...(props.dragDisabled ? {} : listeners)}
       {...(props.dragDisabled ? {} : attributes)}
     >
+      {props.overdue && <OverdueSquiggle id={props.item.id} />}
       {props.children}
     </article>
   );

@@ -1023,3 +1023,20 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
   .wall-controls { display: none; }
   .sign-out-button { font-size: 12px; }
 }
+
+/* Overdue: marching multicolor squiggle border (see OverdueSquiggle). */
+.card-overdue { border-color: rgba(248, 113, 113, 0.55); }
+.overdue-squiggle {
+  position: absolute; inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px);
+  pointer-events: none; overflow: visible; z-index: 2;
+  filter: drop-shadow(0 0 5px rgba(244, 114, 182, 0.55));
+}
+.overdue-squiggle-line { animation: overdue-march 0.9s linear infinite; }
+@keyframes overdue-march { to { stroke-dashoffset: -8.5; } }
+.pill-overdue {
+  background: rgba(248, 113, 113, 0.28); color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.65); font-weight: 800;
+}
+@media (prefers-reduced-motion: reduce) {
+  .overdue-squiggle-line { animation: none; }
+}
