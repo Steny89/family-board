@@ -911,15 +911,19 @@ export default function App() {
     item.assignee_member_id
       ? memberById.get(item.assignee_member_id)?.display_name ?? 'Someone'
       : groupOf(item)?.label ?? 'Mom or Dad';
-  // Due today/tomorrow (household dates), not done, regardless of the
-  // Show filter. Today first, then priority, then task number.
+  // Overdue + due today/tomorrow (household dates), not done, regardless
+  // of the Show filter. Overdue first (oldest first), then today, then
+  // tomorrow; priority, then task number inside each group.
   const tomorrow = addDays(today, 1);
+  const dueRank = (i: Item) => (!i.due_date || i.due_date > tomorrow ? 3
+    : i.due_date < today ? 0 : i.due_date === today ? 1 : 2);
   const dueSoon = items
-    .filter((i) => (i.due_date === today || i.due_date === tomorrow)
+    .filter((i) => dueRank(i) < 3
       && i.show_reminder !== false
       && effectiveStatus(i, today) !== 'done')
     .sort((a, b) =>
-      (a.due_date === today ? 0 : 1) - (b.due_date === today ? 0 : 1) ||
+      dueRank(a) - dueRank(b) ||
+      String(a.due_date).localeCompare(String(b.due_date)) ||
       (PRIORITY_RANK[a.priority ?? 'medium'] - PRIORITY_RANK[b.priority ?? 'medium']) ||
       ((taskNumbers.get(a.id) ?? 0) - (taskNumbers.get(b.id) ?? 0)));
 
@@ -1017,19 +1021,21 @@ export default function App() {
       {loading && <p className="muted center">Loading the board…</p>}
 
       {dueSoon.length > 0 && (
-        <div className={`due-banner${dueSoon.some((i) => i.due_date === today) ? ' due-banner-urgent' : ''}`}
-          role="note" aria-label="Tasks due soon">
+        <div className={`due-banner${dueSoon.some((i) => i.due_date && i.due_date <= today) ? ' due-banner-urgent' : ''}`}
+          role="note" aria-label="Overdue and due-soon tasks">
           <span className="due-banner-icon" aria-hidden="true">⏰</span>
           {dueSoon.map((item, idx) => (
             <span key={item.id} className="due-banner-item">
               {idx > 0 && <span className="due-banner-sep" aria-hidden="true">·</span>}
               <button
                 type="button"
-                className={`due-banner-link${item.due_date === today ? ' due-today' : ' due-tomorrow'}`}
+                className={`due-banner-link${item.due_date && item.due_date < today ? ' due-overdue' : item.due_date === today ? ' due-today' : ' due-tomorrow'}`}
                 onClick={() => setEditing(item)}
               >
-                {assigneeLabel(item)} — task #{taskNumbers.get(item.id)} due{' '}
-                {item.due_date === today ? 'today' : 'tomorrow'}
+                {assigneeLabel(item)} — task #{taskNumbers.get(item.id)}{' '}
+                {item.due_date && item.due_date < today
+                  ? `overdue (was due ${item.due_date})`
+                  : `due ${item.due_date === today ? 'today' : 'tomorrow'}`}
               </button>
             </span>
           ))}

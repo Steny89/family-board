@@ -1040,3 +1040,4 @@ label.post-as select { min-height: 44px; padding: 8px 12px; }
 @media (prefers-reduced-motion: reduce) {
   .overdue-squiggle-line { animation: none; }
 }
+.due-banner-link.due-overdue { color: #fda4af; font-weight: 850; text-decoration-color: rgba(251, 113, 133, 0.9); }
